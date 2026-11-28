@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 use MarkupCarve\CakeCarve\Carve\ExtensionFactory;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
 use MarkupCarve\Carve\Node;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -110,6 +111,33 @@ final class ExtensionConfigTest extends TestCase
     {
         $entry = ['type' => 'external_links', 'nofollow' => true];
         self::assertStringContainsString('nofollow', (new CarveRenderer(['extensions' => [$entry]]))->toHtml('[x](https://example.com)'));
+    }
+
+    public function testNameCaseWorksLikeItsString(): void
+    {
+        $factory = new ExtensionFactory();
+        $names = static fn (array $created): array => array_map(static fn (object $entry): string => $entry::class, $created);
+        self::assertSame($names($factory->create('spoiler')), $names($factory->create(Name::Spoiler)));
+        $entry = ['type' => Name::ExternalLinks, 'internal_hosts' => ['example.com']];
+        $html = (new CarveRenderer(['extensions' => [$entry]]))->toHtml('[a](https://example.com) [b](https://other.org)');
+        self::assertSame(1, substr_count($html, 'target="_blank"'));
+        self::assertNotSame('', (new CarveRenderer(['extensions' => [Name::Spoiler]]))->toHtml('hello'));
+    }
+
+    public function testTabsAcceptsMode(): void
+    {
+        self::assertNotSame([], (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => 'aria']));
+        $this->expectException(InvalidArgumentException::class);
+        (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => 'bogus']);
+    }
+
+    public function testPlantumlFencesUseCarveNames(): void
+    {
+        $names = array_map(
+            static fn (object $definition): string => $definition instanceof ExtensionDefinition ? $definition->name : '',
+            (new ExtensionFactory())->create('plantuml'),
+        );
+        self::assertSame(['carve.plantuml.plantuml', 'carve.plantuml.puml'], $names);
     }
 
     public function testUnknownOptionIsRejected(): void

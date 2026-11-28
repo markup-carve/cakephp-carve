@@ -4,6 +4,10 @@
 
 - Register the standard table of contents renderers that carve-php main requires; move carve-php to main.
 
+### Improvements
+
+- Extension entries accept `MarkupCarve\Carve\Extension\Name` cases from carve-php, as an entry or as the `type` of an option array. `tabs` takes `mode` (`css` or `aria`) and `external_links` takes `internal_hosts`. The PlantUML fences are now named `carve.plantuml.plantuml` and `carve.plantuml.puml`; their HTML is unchanged.
+
 ### Breaking
 
 - Rename the Carve 0.2 engine imports to `MarkupCarve\Carve\Carve` and pin the renamed engine at `db1624daf9`. Remove temporary `Carve2` names and 0.1 code paths.

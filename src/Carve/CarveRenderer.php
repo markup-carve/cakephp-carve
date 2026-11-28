@@ -15,6 +15,7 @@ use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\DocumentTransform;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
+use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Include\FileResolver;
 use MarkupCarve\Carve\Include\IncludeResolver;
 use MarkupCarve\Carve\Node;
@@ -291,7 +292,7 @@ class CarveRenderer implements CarveRendererInterface
         }
         $factory = new ExtensionFactory();
         foreach ($effective['extensions'] as $extension) {
-            if (!is_string($extension) && !is_array($extension) && !$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider) {
+            if (!is_string($extension) && !is_array($extension) && !$extension instanceof Name && !$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider) {
                 throw new InvalidArgumentException('Invalid Carve extension entry.');
             }
             if ($extension === 'frontmatter' || $extension === 'admonition') {

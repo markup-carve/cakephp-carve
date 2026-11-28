@@ -9,3 +9,18 @@ $renderer = new \MarkupCarve\CakeCarve\Carve\CarveRenderer([
 ```
 
 Use `ExtensionFactory::types()` for the supported names. Array entries use a `type` and snake case factory options, for example `['type' => 'wikilinks', 'url_template' => '/wiki/{page}']`. Unknown options fail. Bundle document transforms run during HTML rendering. Configure the `social` engine option for mentions; the old `mentions` name reports an error.
+
+carve-php's `MarkupCarve\Carve\Extension\Name` enum holds the same names, so a case works wherever a name string does, also as the `type` of an array entry:
+
+```php
+use MarkupCarve\Carve\Extension\Name;
+
+$renderer = new \MarkupCarve\CakeCarve\Carve\CarveRenderer([
+    'extensions' => [
+        'heading_permalinks',
+        Name::Autolink,
+        ['type' => Name::Tabs, 'mode' => 'aria'],
+        ['type' => Name::ExternalLinks, 'internal_hosts' => ['example.com']],
+    ],
+]);
+```
