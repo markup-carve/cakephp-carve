@@ -2,21 +2,24 @@
 
 ## [Unreleased]
 
-- Register the standard table of contents renderers that carve-php main requires; move carve-php to main.
+### Breaking
+
+- Port the CakePHP plugin to the Carve 0.2 engine (carve-php `main`). Rendering, includes, formatting, linting, diagnostics, and HTML import use the 0.2 API; engine imports are `MarkupCarve\Carve\Carve`, and 0.1 code paths are gone (#9, #10).
+- Replace safe mode settings with `rawHtml` and URL policy, and accept 0.2 extension definitions (#9).
+- Remove the BBCode importer; carve-php 0.2 has none (#9).
+
+### Fixes
+
+- Key the render cache on the installed carve-php commit, so an engine upgrade no longer serves HTML from the previous engine (#17).
 
 ### Improvements
 
-- Extension entries accept `MarkupCarve\Carve\Extension\Name` cases from carve-php, as an entry or as the `type` of an option array. `tabs` takes `mode` (`css` or `aria`) and `external_links` takes `internal_hosts`. The PlantUML fences are now named `carve.plantuml.plantuml` and `carve.plantuml.puml`; their HTML is unchanged.
-
-### Breaking
-
-- Rename the Carve 0.2 engine imports to `MarkupCarve\Carve\Carve` and pin the renamed engine at `db1624daf9`. Remove temporary `Carve2` names and 0.1 code paths.
-- Remove the 0.1 docs grammar dependency; code blocks use the built-in plain-text fallback until a 0.2 grammar is available.
-
-- Port the CakePHP plugin to the pinned Carve2 engine on `next2`.
-- Use Carve2 rendering, includes, formatting, linting, diagnostics, and HTML import. The 0.1 Markdown, Djot, and BBCode importers are removed.
-- Route text, Markdown, and ANSI output through the writer registry with clear errors until writers are registered.
-- Replace safe mode settings with `rawHtml` and URL policy, and accept 0.2 extension definitions.
+- Text, Markdown, and ANSI output use the engine's built-in writers (#12).
+- Configure named 0.2 extension bundles through `extensions`, for example `heading_permalinks`, `autolink`, `table_of_contents`, `wikilinks`, `citations`, and `default_attributes` (#14).
+- Markdown and Djot import work again on 0.2; `markdown` and `gfm` both read GitHub Flavored Markdown (#16). Install `league/commonmark` or `php-collective/djot` to use them (#20).
+- Extension entries accept the `MarkupCarve\Carve\Extension\Name` cases from carve-php, as the entry itself or as its `type`. `tabs` takes `mode` (`css` or `aria`) and `external_links` takes `internal_hosts` (#27).
+- PlantUML fences are named `carve.plantuml.plantuml` and `carve.plantuml.puml`; their HTML is unchanged (#27).
+- A configured table of contents renders through carve-php's standard renderer; a renderer the host registers for the same name wins (#26).
 
 ## [0.1.4] - 2026-11-12
 
