@@ -2,11 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Breaking
 
-- Port the CakePHP plugin to the Carve 0.2 engine (carve-php `main`). Rendering, includes, formatting, linting, diagnostics, and HTML import use the 0.2 API; engine imports are `MarkupCarve\Carve\Carve`, and 0.1 code paths are gone (#9, #10).
+- Port the CakePHP plugin to the published Carve 0.2 engine. Rendering, includes, formatting, linting, diagnostics, and HTML import use the 0.2 API; engine imports are `MarkupCarve\Carve\Carve`, and 0.1 code paths are gone (#9, #10).
 - Replace safe mode settings with `rawHtml` and URL policy, and accept 0.2 extension definitions (#9).
 - Remove the BBCode importer; carve-php 0.2 has none (#9).
+- Code blocks use a plain-text fallback when no 0.2 grammar is configured.
 
 ### Fixes
 
@@ -14,12 +17,15 @@
 
 ### Improvements
 
+- Requires the published carve-php 0.2.0 engine.
 - Text, Markdown, and ANSI output use the engine's built-in writers (#12).
 - Configure named 0.2 extension bundles through `extensions`, for example `heading_permalinks`, `autolink`, `table_of_contents`, `wikilinks`, `citations`, and `default_attributes` (#14).
 - Markdown and Djot import work again on 0.2; `markdown` and `gfm` both read GitHub Flavored Markdown (#16). Install `league/commonmark` or `php-collective/djot` to use them (#20).
 - Extension entries accept the `MarkupCarve\Carve\Extension\Name` cases from carve-php, as the entry itself or as its `type`. `tabs` takes `mode` (`css` or `aria`) and `external_links` takes `internal_hosts` (#27).
 - PlantUML fences are named `carve.plantuml.plantuml` and `carve.plantuml.puml`; their HTML is unchanged (#27).
 - A configured table of contents renders through carve-php's standard renderer; a renderer the host registers for the same name wins (#26).
+
+**Full Changelog**: https://github.com/markup-carve/cakephp-carve/compare/0.1.4...0.2.0
 
 ## [0.1.4] - 2026-11-12
 

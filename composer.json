@@ -24,7 +24,7 @@
     "require": {
         "php": "^8.2",
         "cakephp/cakephp": "^5.2",
-        "markup-carve/carve-php": "dev-main#0d2e56c680fffccfc5b9fc12052344b61d36f01e"
+        "markup-carve/carve-php": "^0.2.0"
     },
     "require-dev": {
         "php-collective/code-sniffer": "^0.6.0",
@@ -42,12 +42,6 @@
     },
     "minimum-stability": "stable",
     "prefer-stable": true,
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/markup-carve/carve-php"
-        }
-    ],
     "autoload": {
         "psr-4": {
             "MarkupCarve\\CakeCarve\\": "src/"
