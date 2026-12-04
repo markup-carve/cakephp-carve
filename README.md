@@ -1,6 +1,14 @@
-# CakePHP Carve 0.2
+# CakePHP Carve
 
-CakePHP plugin for the Carve 0.2 PHP engine. Carve 0.1 users stay on the `0.1` branch and its [0.1 docs](https://markup-carve.github.io/cakephp-carve/0.1/).
+[![CI](https://github.com/markup-carve/cakephp-carve/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/markup-carve/cakephp-carve/actions/workflows/ci.yml?query=branch%3Amain)
+[![Coverage](https://img.shields.io/codecov/c/github/markup-carve/cakephp-carve/main.svg)](https://app.codecov.io/github/markup-carve/cakephp-carve/tree/main)
+[![PHPStan level](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg)](https://phpstan.org/)
+[![Latest Stable Version](https://poser.pugx.org/markup-carve/cakephp-carve/v/stable.svg)](https://packagist.org/packages/markup-carve/cakephp-carve)
+[![Minimum PHP Version](https://img.shields.io/badge/php-%3E%3D%208.2-8892BF.svg)](https://php.net/)
+[![License](https://poser.pugx.org/markup-carve/cakephp-carve/license.svg)](LICENSE)
+[![Total Downloads](https://poser.pugx.org/markup-carve/cakephp-carve/d/total.svg)](https://packagist.org/packages/markup-carve/cakephp-carve)
+
+CakePHP Carve is a [Carve](https://markup-carve.github.io/carve/) plugin for CakePHP applications that need rendering, views, validation, persistence, and commands. See the [CakePHP Carve documentation](https://markup-carve.github.io/cakephp-carve/).
 
 ## Install
 
@@ -8,14 +16,9 @@ CakePHP plugin for the Carve 0.2 PHP engine. Carve 0.1 users stay on the `0.1` b
 composer require markup-carve/cakephp-carve:^0.2
 ```
 
-Enable the plugin and helper in your CakePHP application:
+Requires PHP 8.2 or later, CakePHP 5.2 or later, and `markup-carve/carve-php` 0.2. Composer installs the required packages. Load the plugin and helper as shown in the [installation guide](https://markup-carve.github.io/cakephp-carve/guide/installation).
 
-```php
-$this->addPlugin('MarkupCarve/CakeCarve');
-$this->addHelper('MarkupCarve/CakeCarve.Carve');
-```
-
-## Render
+## Usage
 
 ```php
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
@@ -29,6 +32,17 @@ $findings = $carve->lint("{#a}\nx\n\n{#a}\ny\n");
 $imported = $carve->import('<p>Hello</p>', 'html');
 ```
 
-`CarveView`, the view helper, validation rule, ORM behavior, and the `carve render`, `format`, `lint`, and `convert` commands use the same renderer. HTML is escaped by default, and unsafe URL schemes are denied. HTML, Markdown and Djot import use Carve; `markdown` reads GitHub Flavored Markdown as in 0.1 (tables, task lists, strikethrough), and the BBCode importer has been removed. File rendering accepts `includeRoot` or a Carve include resolver.
+## Documentation
 
-Text, Markdown, and ANSI output methods use Carve's built-in writers. Named 0.2 extension bundles are configured through `extensions`. See [rendering and options](docs/guide/rendering-and-options.md), [extensions](docs/guide/extensions.md), [commands](docs/guide/commands.md), and [configuration](config/app.example.php) for details.
+- [CakePHP Carve documentation](https://markup-carve.github.io/cakephp-carve/)
+- [Carve documentation](https://markup-carve.github.io/carve/)
+- [Rendering and options](https://markup-carve.github.io/cakephp-carve/guide/rendering-and-options)
+- [Views and helper](https://markup-carve.github.io/cakephp-carve/guide/views-and-helper)
+- [Extensions](https://markup-carve.github.io/cakephp-carve/guide/extensions)
+- [Commands](https://markup-carve.github.io/cakephp-carve/guide/commands)
+- [Configuration](https://markup-carve.github.io/cakephp-carve/guide/configuration)
+- [Live demo](https://sandbox.dereuromark.de/sandbox/cake-carve-examples)
+
+## License
+
+[MIT](LICENSE)
