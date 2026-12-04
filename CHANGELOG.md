@@ -2,11 +2,11 @@
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-11-27
+## [0.2.0] - 2026-12-04
 
 ### Breaking
 
-- Port the CakePHP plugin to the Carve 0.2 engine (carve-php `main`). Rendering, includes, formatting, linting, diagnostics, and HTML import use the 0.2 API; engine imports are `MarkupCarve\Carve\Carve`, and 0.1 code paths are gone (#9, #10).
+- Port the CakePHP plugin to the published Carve 0.2 engine. Rendering, includes, formatting, linting, diagnostics, and HTML import use the 0.2 API; engine imports are `MarkupCarve\Carve\Carve`, and 0.1 code paths are gone (#9, #10).
 - Replace safe mode settings with `rawHtml` and URL policy, and accept 0.2 extension definitions (#9).
 - Remove the BBCode importer; carve-php 0.2 has none (#9).
 - Code blocks use a plain-text fallback when no 0.2 grammar is configured.
