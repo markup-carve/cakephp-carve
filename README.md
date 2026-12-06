@@ -5,7 +5,6 @@
 [![PHPStan level](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg)](https://phpstan.org/)
 [![Latest Stable Version](https://poser.pugx.org/markup-carve/cakephp-carve/v/stable.svg)](https://packagist.org/packages/markup-carve/cakephp-carve)
 [![Minimum PHP Version](https://img.shields.io/badge/php-%3E%3D%208.2-8892BF.svg)](https://php.net/)
-[![License](https://poser.pugx.org/markup-carve/cakephp-carve/license.svg)](LICENSE)
 [![Total Downloads](https://poser.pugx.org/markup-carve/cakephp-carve/d/total.svg)](https://packagist.org/packages/markup-carve/cakephp-carve)
 
 CakePHP Carve is a [Carve](https://markup-carve.github.io/carve/) plugin for CakePHP applications that need rendering, views, validation, persistence, and commands. See the [CakePHP Carve documentation](https://markup-carve.github.io/cakephp-carve/).
