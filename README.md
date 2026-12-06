@@ -42,7 +42,3 @@ $imported = $carve->import('<p>Hello</p>', 'html');
 - [Commands](https://markup-carve.github.io/cakephp-carve/guide/commands)
 - [Configuration](https://markup-carve.github.io/cakephp-carve/guide/configuration)
 - [Live demo](https://sandbox.dereuromark.de/sandbox/cake-carve-examples)
-
-## License
-
-[MIT](LICENSE)
