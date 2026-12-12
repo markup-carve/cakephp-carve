@@ -24,7 +24,7 @@
     "require": {
         "php": "^8.2",
         "cakephp/cakephp": "^5.2",
-        "markup-carve/carve-php": "^0.2.0"
+        "markup-carve/carve-php": "dev-release/0.2.1-cut#ad9548152e68e08e8567e43e5caf3622af3c4c5a as 0.2.1"
     },
     "require-dev": {
         "php-collective/code-sniffer": "^0.6.0",
@@ -66,5 +66,11 @@
         "stan-setup": "composer require --dev phpstan/phpstan:^2.0",
         "test": "phpunit",
         "test-coverage": "phpunit --log-junit tmp/coverage/unitreport.xml --coverage-html tmp/coverage --coverage-clover tmp/coverage/coverage.xml"
-    }
+    },
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/markup-carve/carve-php"
+        }
+    ]
 }
