@@ -10,11 +10,16 @@ use Composer\InstalledVersions;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Ast\Attributed;
 use MarkupCarve\Carve\Ast\Node as TypedNode;
+use MarkupCarve\Carve\Ast\Node\BlockQuote;
 use MarkupCarve\Carve\Ast\Node\Code;
+use MarkupCarve\Carve\Ast\Node\CodeBlock;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Ast\Node\Frontmatter;
+use MarkupCarve\Carve\Ast\Node\HardBreak;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Image;
+use MarkupCarve\Carve\Ast\Node\ListNode;
+use MarkupCarve\Carve\Ast\Node\SoftBreak;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Ast\Value\JsonValue;
@@ -513,6 +518,9 @@ class CarveRenderer implements CarveRendererInterface
             return '';
         }
         $text = $node instanceof Text || $node instanceof Code ? $node->value : '';
+        if ($node instanceof Image) {
+            $text = $node->alt ?? '';
+        }
         $walker = new NodeWalker($node);
         foreach ($walker->children($node) as $child) {
             $text .= self::tocText($child);
@@ -523,13 +531,21 @@ class CarveRenderer implements CarveRendererInterface
 
     public static function plainText(TypedNode $node): string
     {
+        if ($node instanceof Text || $node instanceof Code || $node instanceof CodeBlock) {
+            return $node->value;
+        }
+        if ($node instanceof Image) {
+            return $node->alt ?? '';
+        }
+        if ($node instanceof SoftBreak || $node instanceof HardBreak) {
+            return "\n";
+        }
         $text = '';
-        foreach ((new NodeWalker($node))->walk() as $item) {
-            if ($item instanceof Text || $item instanceof Code) {
-                $text .= $item->value;
-            } elseif ($item instanceof Image) {
-                $text .= $item->alt ?? '';
+        foreach ((new NodeWalker($node))->children($node) as $index => $child) {
+            if ($index > 0 && ($node instanceof Document || $node instanceof ListNode || $node instanceof BlockQuote)) {
+                $text .= "\n";
             }
+            $text .= self::plainText($child);
         }
 
         return $text;

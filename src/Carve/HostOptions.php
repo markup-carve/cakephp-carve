@@ -180,6 +180,9 @@ final readonly class HostOptions
             throw new InvalidArgumentException('Carve includes must be a map.');
         }
         $resolver = $value['resolver'] ?? null;
+        if (!$resolver instanceof IncludeResolver && !$resolver instanceof Closure && is_callable($resolver)) {
+            $resolver = Closure::fromCallable($resolver);
+        }
         if (!$resolver instanceof IncludeResolver && !$resolver instanceof Closure) {
             throw new InvalidArgumentException('Carve includes need a typed resolver.');
         }

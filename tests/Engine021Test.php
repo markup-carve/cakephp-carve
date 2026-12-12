@@ -23,4 +23,12 @@ final class Engine021Test extends TestCase
         $renderer = new CarveRenderer(['extensions' => ['heading_numbers']]);
         self::assertSame('1 Hello', $renderer->render("# Hello\n")->toc()[0]['text']);
     }
+
+    public function testTextLengthKeepsCodeAndSeparators(): void
+    {
+        $renderer = new CarveRenderer();
+        self::assertSame(7, $renderer->textLength("foo\n\nbar"));
+        self::assertSame(4, $renderer->textLength("```\ncode\n```\n"));
+        self::assertSame('Logo', $renderer->render("# ![Logo](logo.png)\n")->toc()[0]['text']);
+    }
 }
