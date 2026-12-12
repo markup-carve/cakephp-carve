@@ -19,7 +19,9 @@ use MarkupCarve\Carve\Ast\Node\HardBreak;
 use MarkupCarve\Carve\Ast\Node\Heading;
 use MarkupCarve\Carve\Ast\Node\Image;
 use MarkupCarve\Carve\Ast\Node\ListNode;
+use MarkupCarve\Carve\Ast\Node\SmartPunctuation;
 use MarkupCarve\Carve\Ast\Node\SoftBreak;
+use MarkupCarve\Carve\Ast\Node\Symbol;
 use MarkupCarve\Carve\Ast\Node\Text;
 use MarkupCarve\Carve\Ast\NodeWalker;
 use MarkupCarve\Carve\Ast\Value\JsonValue;
@@ -403,7 +405,7 @@ class CarveRenderer implements CarveRendererInterface
                 $frontmatter = ['format' => $node->format, 'content' => $node->value];
             }
         }
-        self::headings($renderedTree ?? $tree, $toc);
+        $this->headings($renderedTree ?? $tree, $toc);
         if ($file !== null && $dependencies === []) {
             $dependencies = $this->dependencies($tree, $this->engineOptions($effective, 'parse', $file));
         }
@@ -496,7 +498,7 @@ class CarveRenderer implements CarveRendererInterface
      * @param \MarkupCarve\Carve\Ast\Node\Document $document
      * @param list<array{level: int, id: string|null, text: string}> $toc
      */
-    private static function headings(Document $document, array &$toc): void
+    private function headings(Document $document, array &$toc): void
     {
         $walker = new NodeWalker($document);
         foreach ($walker->filter(Heading::class) as $heading) {
@@ -506,12 +508,12 @@ class CarveRenderer implements CarveRendererInterface
             $toc[] = [
                 'level' => $heading->level,
                 'id' => $heading->generatedId ?? ($heading->attrs === null ? null : $heading->attrs->id),
-                'text' => trim(self::tocText($heading)),
+                'text' => trim($this->tocText($heading)),
             ];
         }
     }
 
-    private static function tocText(TypedNode $node): string
+    private function tocText(TypedNode $node): string
     {
         $chrome = $node instanceof Attributed ? ($node->nodeData()?->items['carve.headingPermalinks'] ?? null) : null;
         if ($chrome instanceof JsonValue && $chrome->json === '"chrome"') {
@@ -520,13 +522,25 @@ class CarveRenderer implements CarveRendererInterface
         $text = $node instanceof Text || $node instanceof Code ? $node->value : '';
         if ($node instanceof Image) {
             $text = $node->alt ?? '';
+        } elseif ($node instanceof SmartPunctuation) {
+            $text = $node->glyph;
+        } elseif ($node instanceof Symbol) {
+            $text = $this->symbolText($node);
         }
         $walker = new NodeWalker($node);
         foreach ($walker->children($node) as $child) {
-            $text .= self::tocText($child);
+            $text .= $this->tocText($child);
         }
 
         return $text;
+    }
+
+    private function symbolText(Symbol $node): string
+    {
+        $symbols = $this->config['symbols'] ?? [];
+        $value = is_array($symbols) ? ($symbols[$node->name] ?? null) : null;
+
+        return is_string($value) ? $value : ':' . $node->name . ':';
     }
 
     public static function plainText(TypedNode $node): string
