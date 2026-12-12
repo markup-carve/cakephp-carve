@@ -41,4 +41,19 @@ final class Engine021Test extends TestCase
         self::assertSame('mine', $renderer->render("{#mine}\n# Hello\n")->toc()[0]['id']);
         self::assertSame("= Hello\n", $renderer->format("# Hello\n"));
     }
+
+    public function testInlineExtensionTextIsProjectedOnce(): void
+    {
+        $renderer = new CarveRenderer(['extensions' => ['spoiler']]);
+        self::assertSame('A secret B', $renderer->render("# A :spoiler[secret] B\n")->toc()[0]['text']);
+        self::assertSame(10, $renderer->textLength("A :spoiler[secret] B\n"));
+    }
+
+    public function testCallSymbolOverridesReachToc(): void
+    {
+        $renderer = new CarveRenderer();
+        self::assertSame('Hello ☺', $renderer->render("# Hello :smile:\n", [
+            'symbols' => ['smile' => '☺'],
+        ])->toc()[0]['text']);
+    }
 }
