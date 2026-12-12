@@ -7,10 +7,14 @@ namespace MarkupCarve\CakeCarve\Test;
 use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 use MarkupCarve\CakeCarve\Carve\ExtensionFactory;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Extension\Bundle;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Extension\Output\Attribute;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -71,10 +75,22 @@ final class ExtensionConfigTest extends TestCase
     {
         $renderer = new CarveRenderer([
             'extensions' => ['table_of_contents'],
-            'renderers' => ['carve.toc' => static fn (): string => '<nav class="custom">Host TOC</nav>'],
+            'renderers' => ['carve.toc' => static fn (): Element => new Element('nav', [new Attribute('class', 'custom')], [new Text('Host TOC')])],
         ]);
 
         self::assertStringContainsString('<nav class="custom">Host TOC</nav>', $renderer->toHtml("= A\n\n== B\n"));
+    }
+
+    public function testLegacySocialResolverReceivesArrayContext(): void
+    {
+        $renderer = new CarveRenderer([
+            'social' => [
+                'context' => ['base' => '/team'],
+                'resolveMention' => static fn (array $request): string => $request['context']['base'] . '/' . $request['name'],
+            ],
+        ]);
+
+        self::assertStringContainsString('href="/team/alex"', $renderer->toHtml('Hello @alex'));
     }
 
     public function testTocDefinitionUsesStandardRenderer(): void
@@ -133,9 +149,11 @@ final class ExtensionConfigTest extends TestCase
 
     public function testPlantumlFencesUseCarveNames(): void
     {
+        $bundles = (new ExtensionFactory())->create('plantuml');
+        self::assertInstanceOf(Bundle::class, $bundles[0]);
         $names = array_map(
-            static fn (object $definition): string => $definition instanceof ExtensionDefinition ? $definition->name : '',
-            (new ExtensionFactory())->create('plantuml'),
+            static fn (ExtensionDefinition $definition): string => $definition->name,
+            $bundles[0]->definitions(),
         );
         self::assertSame(['carve.plantuml.plantuml', 'carve.plantuml.puml'], $names);
     }
@@ -165,7 +183,7 @@ final class ExtensionConfigTest extends TestCase
     public function testTocCaptureRunsTransformsOnceAndIncludesHeadingNumbers(): void
     {
         $calls = 0;
-        $extension = new ExtensionDefinition('test.once', '1', documentTransform: static function (Node $view) use (&$calls): Node {
+        $extension = new ExtensionDefinition('test.once', '1', documentTransform: static function (Document $view) use (&$calls): Document {
             ++$calls;
 
             return $view;
