@@ -26,7 +26,11 @@ use MarkupCarve\Carve\Extension\Navigation;
 use MarkupCarve\Carve\Extension\Output\Element;
 use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\Carve\Extension\RenderHost;
+use MarkupCarve\Carve\Include\IncludeRequest;
+use MarkupCarve\Carve\Include\IncludeResponse;
 use MarkupCarve\Carve\Json\TypedSources;
+use MarkupCarve\Carve\Option\SocialRequest;
+use MarkupCarve\Carve\Option\SocialResolver;
 use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use PHPUnit\Framework\TestCase;
@@ -39,6 +43,120 @@ class CarvePortTest extends TestCase
         self::assertSame('<p><strong>bold</strong></p>', $renderer->toHtml('*bold*'));
         self::assertSame('<p>&lt;script&gt;x&lt;/script&gt;</p>', $renderer->toHtml('`<script>x</script>`{=html}'));
         self::assertSame('<p><a href="">go</a></p>', $renderer->toHtml('[go](javascript:alert(1))'));
+    }
+
+    public function testExtensionLabelKeysAreAccepted(): void
+    {
+        $renderer = new CarveRenderer(['labels' => ['footnoteBacklink' => 'Back', 'acme.thing' => 'Thing']]);
+        self::assertSame('<p>Hello</p>', $renderer->toHtml('Hello'));
+    }
+
+    public function testCallableSocialResolvers(): void
+    {
+        $resolver = new class {
+            /** @param array{kind: string, name: string} $request */
+            public function mention(array $request): string
+            {
+                return '/users/' . $request['name'];
+            }
+
+            /** @param array{kind: string, name: string} $request */
+            public function tag(array $request): string
+            {
+                return '/tags/' . $request['name'];
+            }
+        };
+        $renderer = new CarveRenderer([
+
+            'social' => [
+                'resolveMention' => [$resolver, 'mention'],
+                'resolveTag' => [$resolver, 'tag'],
+            ],
+        ]);
+        $html = $renderer->toHtml('@alice #news');
+        self::assertStringContainsString('/users/alice', $html);
+        self::assertStringContainsString('/tags/news', $html);
+    }
+
+    public function testTypedSocialResolverInstance(): void
+    {
+        $resolver = new class implements SocialResolver {
+            public function resolve(SocialRequest $request): string
+            {
+                return '/people/' . $request->name;
+            }
+        };
+        self::assertStringContainsString('/people/alice', (new CarveRenderer([
+            'social' => ['resolveMention' => $resolver],
+        ]))->toHtml('@alice'));
+    }
+
+    public function testTypedSocialResolverClosure(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'social' => [
+                'resolveMention' => static fn (SocialRequest $request): string => '/people/' . $request->name,
+            ],
+        ]);
+        self::assertStringContainsString('/people/alice', $renderer->toHtml('@alice'));
+    }
+
+    public function testUnionTypedLegacySocialCallable(): void
+    {
+        $resolver = static function (array|SocialRequest $request): string {
+            if (!is_array($request)) {
+                throw new InvalidArgumentException('Expected legacy social request.');
+            }
+
+            return '/people/' . $request['name'];
+        };
+        self::assertStringContainsString('/people/alice', (new CarveRenderer([
+            'social' => ['resolveMention' => $resolver],
+        ]))->toHtml('@alice'));
+    }
+
+    public function testTypedIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (IncludeRequest $request): IncludeResponse {
+                return new IncludeResponse(text: 'Included.', id: $request->path);
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testNullableTypedIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (?IncludeRequest $request): IncludeResponse {
+                return new IncludeResponse(text: 'Included.', id: $request?->path);
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testLegacyIncludeCallableWithoutParameters(): void
+    {
+        $renderer = new CarveRenderer(['includeResolver' => static fn (): array => ['text' => 'Included.', 'id' => 'child.crv']]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testUnionTypedLegacyIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (array|IncludeRequest $request): array {
+                if (!is_array($request)) {
+                    throw new InvalidArgumentException('Expected legacy include request.');
+                }
+
+                return ['text' => 'Included.', 'id' => $request['path']];
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
     }
 
     public function testFrontmatterAndHeadingsAreCore(): void

@@ -40,11 +40,15 @@ use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\RenderProfile;
 use MarkupCarve\Carve\Option\Social;
 use MarkupCarve\Carve\Option\SocialRequest;
+use MarkupCarve\Carve\Option\SocialResolver;
 use MarkupCarve\Carve\Option\SoftBreak;
 use MarkupCarve\Carve\Option\StandardRenderer;
 use MarkupCarve\Carve\Option\UrlPolicy;
 use MarkupCarve\Carve\Options as TypedOptions;
 use MarkupCarve\Carve\Output\OutputWriter;
+use ReflectionFunction;
+use ReflectionNamedType;
+use ReflectionUnionType;
 use RuntimeException;
 
 class CarveRenderer implements CarveRendererInterface
@@ -309,7 +313,7 @@ class CarveRenderer implements CarveRendererInterface
         if (is_array($includes) && is_callable($includes['resolver']) && !$includes['resolver'] instanceof Closure) {
             $includes['resolver'] = Closure::fromCallable($includes['resolver']);
         }
-        if (is_array($includes) && $includes['resolver'] instanceof Closure) {
+        if (is_array($includes) && $includes['resolver'] instanceof Closure && !self::acceptsRequest($includes['resolver'], IncludeRequest::class)) {
             $legacyResolver = $includes['resolver'];
             $includes['resolver'] = static function (IncludeRequest $request) use ($legacyResolver): IncludeResponse {
                 $answer = $legacyResolver([
@@ -380,11 +384,17 @@ class CarveRenderer implements CarveRendererInterface
                     return is_string($url) ? $url : null;
                 };
             };
+            if (is_callable($mentionResolver) && !$mentionResolver instanceof SocialResolver) {
+                $mentionResolver = Closure::fromCallable($mentionResolver);
+            }
+            if (is_callable($tagResolver) && !$tagResolver instanceof SocialResolver) {
+                $tagResolver = Closure::fromCallable($tagResolver);
+            }
             $social = new Social(
                 mentionUrl: is_string($social['mentionUrl'] ?? null) ? $social['mentionUrl'] : null,
                 tagUrl: is_string($social['tagUrl'] ?? null) ? $social['tagUrl'] : null,
-                resolveMention: $mentionResolver instanceof Closure ? $wrapResolver($mentionResolver) : null,
-                resolveTag: $tagResolver instanceof Closure ? $wrapResolver($tagResolver) : null,
+                resolveMention: $mentionResolver instanceof SocialResolver ? $mentionResolver : ($mentionResolver instanceof Closure ? (self::acceptsRequest($mentionResolver, SocialRequest::class) ? $mentionResolver : $wrapResolver($mentionResolver)) : null),
+                resolveTag: $tagResolver instanceof SocialResolver ? $tagResolver : ($tagResolver instanceof Closure ? (self::acceptsRequest($tagResolver, SocialRequest::class) ? $tagResolver : $wrapResolver($tagResolver)) : null),
                 context: array_key_exists('context', $social) ? new JsonValue(json_encode($social['context'], JSON_THROW_ON_ERROR)) : null,
             );
         } else {
@@ -399,7 +409,12 @@ class CarveRenderer implements CarveRendererInterface
                 }
                 $selectedLabels[$key] = $value;
             }
-            $labels = new Labels(...$selectedLabels);
+            $core = array_intersect_key($selectedLabels, array_fill_keys([
+                'footnoteBacklink', 'indexBackref', 'tabsGroup', 'codeGroup', 'endnotes', 'tocNav', 'task',
+                'admonitionNote', 'admonitionTip', 'admonitionWarning', 'admonitionDanger', 'admonitionInfo',
+                'admonitionSuccess', 'admonitionExample', 'admonitionQuote',
+            ], true));
+            $labels = new Labels(...$core, extensions: array_diff_key($selectedLabels, $core));
         } else {
             $labels = OptionDefault::Unset;
         }
@@ -438,6 +453,25 @@ class CarveRenderer implements CarveRendererInterface
             labels: $labels,
             urlPolicy: $urlPolicy,
         );
+    }
+
+    private static function acceptsRequest(Closure $resolver, string $requestClass): bool
+    {
+        $parameters = (new ReflectionFunction($resolver))->getParameters();
+        $type = isset($parameters[0]) ? $parameters[0]->getType() : null;
+        $types = $type instanceof ReflectionUnionType ? $type->getTypes() : [$type];
+        foreach ($types as $namedType) {
+            if ($namedType instanceof ReflectionNamedType && $namedType->getName() === 'array') {
+                return false;
+            }
+        }
+        foreach ($types as $namedType) {
+            if ($namedType instanceof ReflectionNamedType && $namedType->getName() === $requestClass) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

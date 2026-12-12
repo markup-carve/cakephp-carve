@@ -56,7 +56,7 @@ $result = $renderer->renderFile(ROOT . '/content/article.crv', [
 ]);
 ```
 
-`includeRoot` must contain the entry file. A custom `includeResolver` takes precedence and implements Carve's `IncludeResolver::resolve(array $request): array` or is a callable with the same signature. The result exposes each include path, resolved state, and dependency identity. `lintFile()` uses the same resolver configuration.
+`includeRoot` must contain the entry file. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. `lintFile()` uses the same resolver configuration.
 
 ## Formatting, linting, and import
 
