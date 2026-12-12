@@ -12,6 +12,7 @@
 ### Improvements
 
 - Require the published Carve PHP 0.2.1 engine (#34).
+- Document the CakePHP adapter changes for the 0.2.1 upgrade (#36).
 
 ## [0.2.0] - 2026-12-04
 
