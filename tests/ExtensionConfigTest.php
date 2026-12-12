@@ -24,6 +24,7 @@ use MarkupCarve\Carve\Option\RenderProfile;
 use MarkupCarve\Carve\Option\SoftBreak;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use stdClass;
 
 final class ExtensionConfigTest extends TestCase
@@ -177,6 +178,17 @@ final class ExtensionConfigTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('profile');
         (new CarveRenderer(['profile' => 3]))->toHtml('hello');
+    }
+
+    public function testEnumOptionsPreserveRenderCacheKey(): void
+    {
+        $options = ['cache' => ['config' => 'default'], 'profile' => RenderProfile::Comment];
+        $renderer = new CarveRenderer($options);
+        $key = new ReflectionMethod($renderer, 'cacheKey');
+        $enumKey = $key->invoke($renderer, 'string', 'hello', $renderer->resolveOptions());
+        $stringRenderer = new CarveRenderer(['cache' => ['config' => 'default'], 'profile' => 'comment']);
+        self::assertIsString($enumKey);
+        self::assertSame($enumKey, $key->invoke($stringRenderer, 'string', 'hello', $stringRenderer->resolveOptions()));
     }
 
     public function testExtensionOptionRejectsWrongTypeWithKey(): void

@@ -941,6 +941,11 @@ class CarveRenderer implements CarveRendererInterface
         }
         $keyOptions = $options;
         unset($keyOptions['cache'], $keyOptions['presets']);
+        array_walk_recursive($keyOptions, static function (mixed &$value): void {
+            if ($value instanceof BackedEnum) {
+                $value = $value->value;
+            }
+        });
         if (self::containsObject($keyOptions)) {
             return null;
         }
