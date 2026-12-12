@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+### Fixes
+
+- Support the typed Carve PHP 0.2.1 options, document tree, diagnostics, includes, and import results (#34).
+- Accept enum values in renderer and extension configuration (#35).
+
+### Improvements
+
+- Require the published Carve PHP 0.2.1 engine (#34).
+
 ## [0.2.0] - 2026-12-04
 
 ### Breaking
