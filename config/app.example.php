@@ -7,8 +7,8 @@ return [
         'rendererClass' => \MarkupCarve\CakeCarve\Carve\CarveRenderer::class,
         'rawHtml' => false, // Explicit raw HTML stays escaped unless this is true.
         'urlPolicy' => ['deny' => ['javascript', 'vbscript', 'data', 'file']],
-        'profile' => 'full', // full|article|comment|minimal
-        'mode' => 'interactive', // interactive|static
+        'profile' => \MarkupCarve\Carve\Option\RenderProfile::Full, // Or 'full'.
+        'mode' => \MarkupCarve\Carve\Option\RenderMode::Interactive, // Or 'interactive'.
         'sections' => true,
         'smartTypography' => true,
         'sourceLines' => false,
@@ -23,7 +23,7 @@ return [
         'writers' => [], // Carve OutputWriter instances for text, markdown and ansi.
         'presets' => [
             'default' => [],
-            'comment' => ['profile' => 'comment'],
+            'comment' => ['profile' => \MarkupCarve\Carve\Option\RenderProfile::Comment],
             'trusted' => ['rawHtml' => true],
         ],
         'cache' => false,

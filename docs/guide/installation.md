@@ -39,7 +39,7 @@ Put the `Carve` key in `config/app_local.php` or `config/app.php`:
 ```php
 'Carve' => [
     'rawHtml' => false,
-    'profile' => 'comment',
+    'profile' => \MarkupCarve\Carve\Option\RenderProfile::Comment, // Or 'comment'.
 ],
 ```
 

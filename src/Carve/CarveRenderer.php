@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\CakeCarve\Carve;
 
+use BackedEnum;
 use Cake\Cache\Cache;
 use Cake\Core\Configure;
 use Closure;
@@ -435,17 +436,17 @@ class CarveRenderer implements CarveRendererInterface
         return new TypedOptions(
             alignTables: self::boolOption($settings, 'alignTables'),
             extensions: $extensions,
-            headingIds: is_string($settings['headingIds'] ?? null) ? HeadingIds::from($settings['headingIds']) : OptionDefault::Unset,
+            headingIds: self::enumOption($settings, 'headingIds', HeadingIds::class),
             headingShift: self::intOption($settings, 'headingShift'),
             includes: ($resolver instanceof Closure || $resolver instanceof IncludeResolver) ? new Includes($resolver, file: is_string($file) ? $file : null) : OptionDefault::Unset,
-            mode: is_string($settings['mode'] ?? null) ? RenderMode::from($settings['mode']) : OptionDefault::Unset,
-            profile: is_string($settings['profile'] ?? null) ? RenderProfile::from($settings['profile']) : OptionDefault::Unset,
+            mode: self::enumOption($settings, 'mode', RenderMode::class),
+            profile: self::enumOption($settings, 'profile', RenderProfile::class),
             rawHtml: self::boolOption($settings, 'rawHtml'),
             renderers: $renderers instanceof Renderers ? $renderers : OptionDefault::Unset,
             roundtrip: self::boolOption($settings, 'roundtrip'),
             sections: self::boolOption($settings, 'sections'),
             smartTypography: self::boolOption($settings, 'smartTypography'),
-            softBreak: is_string($settings['softBreak'] ?? null) ? SoftBreak::from($settings['softBreak']) : OptionDefault::Unset,
+            softBreak: self::enumOption($settings, 'softBreak', SoftBreak::class),
             social: $social,
             sourceLines: self::boolOption($settings, 'sourceLines'),
             strictLosses: self::boolOption($settings, 'strictLosses'),
@@ -453,6 +454,32 @@ class CarveRenderer implements CarveRendererInterface
             labels: $labels,
             urlPolicy: $urlPolicy,
         );
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param string $key
+     * @param class-string<\BackedEnum> $type
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function enumOption(array $settings, string $key, string $type): BackedEnum|OptionDefault
+    {
+        if (!array_key_exists($key, $settings)) {
+            return OptionDefault::Unset;
+        }
+        $value = $settings[$key];
+        if ($value instanceof $type) {
+            return $value;
+        }
+        if (is_string($value)) {
+            $case = $type::tryFrom($value);
+            if ($case !== null) {
+                return $case;
+            }
+        }
+
+        throw new InvalidArgumentException(sprintf('Carve option "%s" must be a %s case or its string value.', $key, $type));
     }
 
     private static function acceptsRequest(Closure $resolver, string $requestClass): bool

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MarkupCarve\CakeCarve\Carve;
 
+use BackedEnum;
 use InvalidArgumentException;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
@@ -76,7 +77,7 @@ class ExtensionFactory
             if (!is_string($key)) {
                 throw new InvalidArgumentException('Invalid Carve extension option name.');
             }
-            $options[$key] = self::optionValue($value);
+            $options[$key] = self::optionValue($value, $key);
         }
 
         return [$name->create($options)];
@@ -87,12 +88,15 @@ class ExtensionFactory
      *
      * @return OptionValue|null
      */
-    private static function optionValue(mixed $value): array|string|float|int|bool|null
+    private static function optionValue(mixed $value, string $key): array|string|float|int|bool|null
     {
+        if ($value instanceof BackedEnum) {
+            return $value->value;
+        }
         if (is_array($value)) {
             $values = [];
             foreach ($value as $key => $item) {
-                $values[$key] = self::optionValue($item);
+                $values[$key] = self::optionValue($item, (string)$key);
             }
 
             return $values;
@@ -101,6 +105,6 @@ class ExtensionFactory
             return $value;
         }
 
-        throw new InvalidArgumentException('Invalid Carve extension option value.');
+        throw new InvalidArgumentException(sprintf('Invalid Carve extension option "%s" value.', $key));
     }
 }

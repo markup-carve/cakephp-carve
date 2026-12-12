@@ -14,13 +14,16 @@ carve-php's `MarkupCarve\Carve\Extension\Name` enum holds the same names, so a c
 
 ```php
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\TabsMode;
 
 $renderer = new \MarkupCarve\CakeCarve\Carve\CarveRenderer([
     'extensions' => [
         'heading_permalinks',
         Name::Autolink,
-        ['type' => Name::Tabs, 'mode' => 'aria'],
+        ['type' => Name::Tabs, 'mode' => TabsMode::Aria], // Or 'aria'.
         ['type' => Name::ExternalLinks, 'internal_hosts' => ['example.com']],
     ],
 ]);
 ```
+
+Enum-backed extension options accept their carve-php enum cases or string values. For example, citations accept `CitationMode::Numbered` or `'numbered'`; catalog options such as table of contents list type work the same way.
