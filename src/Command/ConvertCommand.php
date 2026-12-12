@@ -33,11 +33,9 @@ class ConvertCommand extends Command
             // Checked before writing so a rejected conversion never replaces an existing output file.
             if ($args->getOption('check-loss')) {
                 $lossy = false;
-                foreach ($result->diagnostics as $diagnostic) {
-                    if (in_array($diagnostic->channel, ['import-loss', 'render-loss'], true)) {
-                        $io->err($diagnostic->message);
-                        $lossy = true;
-                    }
+                foreach ($result->losses() as $diagnostic) {
+                    $io->err($diagnostic->message);
+                    $lossy = true;
                 }
                 if ($lossy) {
                     return static::CODE_ERROR;
