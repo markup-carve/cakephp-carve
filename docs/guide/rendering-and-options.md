@@ -24,6 +24,8 @@ echo $result->meta('title');
 
 The merge order is defaults, application `Carve` config, selected preset, then options on the call. The engine validates its options. Old 0.1 option names are rejected instead of being silently ignored.
 
+Use carve-php enum cases for `profile`, `mode`, `softBreak`, and `headingIds`, or their string values. For example, `'profile' => RenderProfile::Comment` and `'profile' => 'comment'` are equivalent. Import `MarkupCarve\Carve\Option\RenderProfile` for the enum form. Invalid values raise an error naming the option.
+
 | Option | Values | Default | Purpose |
 | --- | --- | --- | --- |
 | `rawHtml` | Boolean | `false` | Allow explicit raw HTML when the source is trusted. |

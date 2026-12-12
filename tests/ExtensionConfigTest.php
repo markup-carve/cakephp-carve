@@ -4,19 +4,28 @@ declare(strict_types=1);
 
 namespace MarkupCarve\CakeCarve\Test;
 
+use BackedEnum;
 use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 use MarkupCarve\CakeCarve\Carve\ExtensionFactory;
 use MarkupCarve\Carve\Ast\Node\Document;
 use MarkupCarve\Carve\Extension\Bundle;
+use MarkupCarve\Carve\Extension\CitationMode;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\Name;
 use MarkupCarve\Carve\Extension\Navigation;
 use MarkupCarve\Carve\Extension\Output\Attribute;
 use MarkupCarve\Carve\Extension\Output\Element;
 use MarkupCarve\Carve\Extension\Output\Text;
+use MarkupCarve\Carve\Extension\TabsMode;
+use MarkupCarve\Carve\Option\HeadingIds;
+use MarkupCarve\Carve\Option\RenderMode;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\SoftBreak;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use stdClass;
 
 final class ExtensionConfigTest extends TestCase
 {
@@ -143,8 +152,50 @@ final class ExtensionConfigTest extends TestCase
     public function testTabsAcceptsMode(): void
     {
         self::assertNotSame([], (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => 'aria']));
+        self::assertNotSame([], (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => TabsMode::Aria]));
+        self::assertNotSame([], (new ExtensionFactory())->create(['type' => 'citations', 'mode' => CitationMode::AuthorDate]));
         $this->expectException(InvalidArgumentException::class);
         (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => 'bogus']);
+    }
+
+    public function testRendererEnumOptionsMatchStringValues(): void
+    {
+        $enums = [
+            'headingIds' => HeadingIds::Lower,
+            'mode' => RenderMode::Static,
+            'profile' => RenderProfile::Comment,
+            'softBreak' => SoftBreak::Br,
+        ];
+        $strings = array_map(static fn (BackedEnum $case): string => $case->value, $enums);
+        self::assertSame(
+            (new CarveRenderer($strings))->toHtml("= Title\n\nfirst\nsecond\n"),
+            (new CarveRenderer($enums))->toHtml("= Title\n\nfirst\nsecond\n"),
+        );
+    }
+
+    public function testRendererEnumOptionRejectsWrongTypeWithKey(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('profile');
+        (new CarveRenderer(['profile' => 3]))->toHtml('hello');
+    }
+
+    public function testEnumOptionsPreserveRenderCacheKey(): void
+    {
+        $options = ['cache' => ['config' => 'default'], 'profile' => RenderProfile::Comment];
+        $renderer = new CarveRenderer($options);
+        $key = new ReflectionMethod($renderer, 'cacheKey');
+        $enumKey = $key->invoke($renderer, 'string', 'hello', $renderer->resolveOptions());
+        $stringRenderer = new CarveRenderer(['cache' => ['config' => 'default'], 'profile' => 'comment']);
+        self::assertIsString($enumKey);
+        self::assertSame($enumKey, $key->invoke($stringRenderer, 'string', 'hello', $stringRenderer->resolveOptions()));
+    }
+
+    public function testExtensionOptionRejectsWrongTypeWithKey(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('mode');
+        (new ExtensionFactory())->create(['type' => 'tabs', 'mode' => new stdClass()]);
     }
 
     public function testPlantumlFencesUseCarveNames(): void
