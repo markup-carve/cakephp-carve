@@ -507,7 +507,7 @@ class CarveRenderer implements CarveRendererInterface
             }
             $toc[] = [
                 'level' => $heading->level,
-                'id' => $heading->generatedId ?? ($heading->attrs === null ? null : $heading->attrs->id),
+                'id' => $heading->attrs->id ?? $heading->generatedId,
                 'text' => trim($this->tocText($heading)),
             ];
         }

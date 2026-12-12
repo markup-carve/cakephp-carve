@@ -33,12 +33,12 @@ use ReflectionFunction;
 use ReflectionNamedType;
 
 /**
- * Validates Laravel's existing configuration map once at the typed engine boundary.
+ * Validates CakePHP's existing configuration map once at the typed engine boundary.
  */
 final readonly class HostOptions
 {
     /**
-     * @param array<string, mixed> $values Laravel application configuration is dynamically typed.
+     * @param array<string, mixed> $values CakePHP application configuration is dynamically typed.
      */
     public function __construct(private array $values)
     {
@@ -89,7 +89,10 @@ final readonly class HostOptions
 
     public function format(bool $alignTables): Options
     {
-        return new Options(alignTables: $alignTables);
+        return new Options(
+            alignTables: $alignTables,
+            extensions: $this->extensions(),
+        );
     }
 
     private function string(string $key, string $default): string

@@ -34,4 +34,11 @@ final class Engine021Test extends TestCase
         self::assertSame(4, $renderer->textLength("```\ncode\n```\n"));
         self::assertSame('Logo', $renderer->render("# ![Logo](logo.png)\n")->toc()[0]['text']);
     }
+
+    public function testExplicitHeadingIdAndExtensionFormatting(): void
+    {
+        $renderer = new CarveRenderer(['extensions' => ['heading_numbers']]);
+        self::assertSame('mine', $renderer->render("{#mine}\n# Hello\n")->toc()[0]['id']);
+        self::assertSame("= Hello\n", $renderer->format("# Hello\n"));
+    }
 }
