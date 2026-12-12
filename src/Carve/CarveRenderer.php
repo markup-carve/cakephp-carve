@@ -204,8 +204,11 @@ class CarveRenderer implements CarveRendererInterface
 
     public function format(string $source, bool $alignTables = false): string
     {
+        if (!$alignTables && $this->config['extensions'] === []) {
+            return Carve::format($source);
+        }
         if ($this->config['extensions'] === []) {
-            return Carve::format($source, $alignTables ? new Options(alignTables: true) : null);
+            return Carve::format($source, new Options(alignTables: true));
         }
         $options = $this->engineOptions($this->options([]), 'parse');
         unset($options['includes']);
