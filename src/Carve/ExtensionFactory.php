@@ -9,6 +9,11 @@ use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
 
+/**
+ * Creates configured Carve extensions.
+ *
+ * @phpstan-import-type OptionValue from \MarkupCarve\Carve\Extension\Name
+ */
 class ExtensionFactory
 {
     /**
@@ -66,6 +71,36 @@ class ExtensionFactory
         }
         unset($config['type']);
 
-        return $name->create($config);
+        $options = [];
+        foreach ($config as $key => $value) {
+            if (!is_string($key)) {
+                throw new InvalidArgumentException('Invalid Carve extension option name.');
+            }
+            $options[$key] = self::optionValue($value);
+        }
+
+        return [$name->create($options)];
+    }
+
+    /**
+     * @throws \InvalidArgumentException
+     *
+     * @return OptionValue|null
+     */
+    private static function optionValue(mixed $value): array|string|float|int|bool|null
+    {
+        if (is_array($value)) {
+            $values = [];
+            foreach ($value as $key => $item) {
+                $values[$key] = self::optionValue($item);
+            }
+
+            return $values;
+        }
+        if ($value === null || is_scalar($value)) {
+            return $value;
+        }
+
+        throw new InvalidArgumentException('Invalid Carve extension option value.');
     }
 }

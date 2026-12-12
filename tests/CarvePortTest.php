@@ -10,13 +10,28 @@ use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 use MarkupCarve\CakeCarve\Validation\CarveValidation;
 use MarkupCarve\CakeCarve\View\Helper\CarveHelper;
+use MarkupCarve\Carve\Ast\BlockContent;
+use MarkupCarve\Carve\Ast\Enum\BlockExtensionForm;
+use MarkupCarve\Carve\Ast\Enum\InlineExtensionForm;
+use MarkupCarve\Carve\Ast\Node;
+use MarkupCarve\Carve\Ast\Node\BlockExtension;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\InlineExtension;
 use MarkupCarve\Carve\Export\CarveExportError;
 use MarkupCarve\Carve\Extension\Claim;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
+use MarkupCarve\Carve\Extension\Matcher;
 use MarkupCarve\Carve\Extension\Navigation;
+use MarkupCarve\Carve\Extension\Output\Element;
+use MarkupCarve\Carve\Extension\Output\Text;
 use MarkupCarve\Carve\Extension\RenderHost;
-use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Include\IncludeRequest;
+use MarkupCarve\Carve\Include\IncludeResponse;
+use MarkupCarve\Carve\Json\TypedSources;
+use MarkupCarve\Carve\Option\SocialRequest;
+use MarkupCarve\Carve\Option\SocialResolver;
+use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use PHPUnit\Framework\TestCase;
 
@@ -28,6 +43,120 @@ class CarvePortTest extends TestCase
         self::assertSame('<p><strong>bold</strong></p>', $renderer->toHtml('*bold*'));
         self::assertSame('<p>&lt;script&gt;x&lt;/script&gt;</p>', $renderer->toHtml('`<script>x</script>`{=html}'));
         self::assertSame('<p><a href="">go</a></p>', $renderer->toHtml('[go](javascript:alert(1))'));
+    }
+
+    public function testExtensionLabelKeysAreAccepted(): void
+    {
+        $renderer = new CarveRenderer(['labels' => ['footnoteBacklink' => 'Back', 'acme.thing' => 'Thing']]);
+        self::assertSame('<p>Hello</p>', $renderer->toHtml('Hello'));
+    }
+
+    public function testCallableSocialResolvers(): void
+    {
+        $resolver = new class {
+            /** @param array{kind: string, name: string} $request */
+            public function mention(array $request): string
+            {
+                return '/users/' . $request['name'];
+            }
+
+            /** @param array{kind: string, name: string} $request */
+            public function tag(array $request): string
+            {
+                return '/tags/' . $request['name'];
+            }
+        };
+        $renderer = new CarveRenderer([
+
+            'social' => [
+                'resolveMention' => [$resolver, 'mention'],
+                'resolveTag' => [$resolver, 'tag'],
+            ],
+        ]);
+        $html = $renderer->toHtml('@alice #news');
+        self::assertStringContainsString('/users/alice', $html);
+        self::assertStringContainsString('/tags/news', $html);
+    }
+
+    public function testTypedSocialResolverInstance(): void
+    {
+        $resolver = new class implements SocialResolver {
+            public function resolve(SocialRequest $request): string
+            {
+                return '/people/' . $request->name;
+            }
+        };
+        self::assertStringContainsString('/people/alice', (new CarveRenderer([
+            'social' => ['resolveMention' => $resolver],
+        ]))->toHtml('@alice'));
+    }
+
+    public function testTypedSocialResolverClosure(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'social' => [
+                'resolveMention' => static fn (SocialRequest $request): string => '/people/' . $request->name,
+            ],
+        ]);
+        self::assertStringContainsString('/people/alice', $renderer->toHtml('@alice'));
+    }
+
+    public function testUnionTypedLegacySocialCallable(): void
+    {
+        $resolver = static function (array|SocialRequest $request): string {
+            if (!is_array($request)) {
+                throw new InvalidArgumentException('Expected legacy social request.');
+            }
+
+            return '/people/' . $request['name'];
+        };
+        self::assertStringContainsString('/people/alice', (new CarveRenderer([
+            'social' => ['resolveMention' => $resolver],
+        ]))->toHtml('@alice'));
+    }
+
+    public function testTypedIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (IncludeRequest $request): IncludeResponse {
+                return new IncludeResponse(text: 'Included.', id: $request->path);
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testNullableTypedIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (?IncludeRequest $request): IncludeResponse {
+                return new IncludeResponse(text: 'Included.', id: $request?->path);
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testLegacyIncludeCallableWithoutParameters(): void
+    {
+        $renderer = new CarveRenderer(['includeResolver' => static fn (): array => ['text' => 'Included.', 'id' => 'child.crv']]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
+    }
+
+    public function testUnionTypedLegacyIncludeCallable(): void
+    {
+        $renderer = new CarveRenderer([
+
+            'includeResolver' => static function (array|IncludeRequest $request): array {
+                if (!is_array($request)) {
+                    throw new InvalidArgumentException('Expected legacy include request.');
+                }
+
+                return ['text' => 'Included.', 'id' => $request['path']];
+            },
+        ]);
+        self::assertSame('<p>Included.</p>', $renderer->toHtml('{{ child.crv }}'));
     }
 
     public function testFrontmatterAndHeadingsAreCore(): void
@@ -49,20 +178,9 @@ class CarvePortTest extends TestCase
                         'cake.example',
                         '1',
                         [],
-                        matcher: ['form' => 'fence', 'name' => 'example'],
-                        transform: static function (Claim $claim): Node {
-                            $node = new Node('block_extension', []);
-                            $node->f = [
-                                'name' => 'cake.example',
-                                'version' => '1',
-                                'slots' => [],
-                                'props' => [],
-                                'fallback' => [$claim->copyNode()],
-                            ];
-
-                            return $node;
-                        },
-                        renderer: static fn (Node $node, RenderHost $host): string => '<aside>Example</aside>',
+                        matcher: new Matcher(BlockExtensionForm::Fence, 'example'),
+                        transform: static fn (Claim $claim): BlockExtension => new BlockExtension([], 'cake.example', $claim->typedNode() instanceof BlockContent ? [$claim->typedNode()] : [], '1'),
+                        renderer: static fn (Node $node, RenderHost $host): Element => new Element('aside', [], [new Text('Example')]),
                     ),
                 ];
             }
@@ -205,9 +323,9 @@ class CarvePortTest extends TestCase
                 return 'text';
             }
 
-            public function write(Node $tree, array $options = []): string
+            public function write(Document $tree, ?Options $options = null): string
             {
-                return CarveRenderer::plainText($tree);
+                return CarveRenderer::plainText(TypedSources::internal($tree));
             }
         };
         $renderer = new CarveRenderer(['writers' => [$writer]]);
@@ -227,9 +345,9 @@ class CarvePortTest extends TestCase
                 return 'text';
             }
 
-            public function write(Node $tree, array $options = []): string
+            public function write(Document $tree, ?Options $options = null): string
             {
-                return CarveRenderer::plainText($tree);
+                return CarveRenderer::plainText(TypedSources::internal($tree));
             }
         };
         $path = tempnam(sys_get_temp_dir(), 'cake-carve-target-');
@@ -298,16 +416,14 @@ class CarvePortTest extends TestCase
         $definition = new ExtensionDefinition(
             'host.embed',
             '1',
-            matcher: ['form' => 'inline', 'name' => 'embed'],
-            transform: static function (Claim $claim): Node {
-                $node = new Node('inline_extension', []);
-                $node->f['name'] = 'host.embed';
-                $node->f['version'] = '1';
-                $node->f['fallback'] = $claim->node->children ?? [];
+            matcher: new Matcher(InlineExtensionForm::Inline, 'embed'),
+            transform: static function (Claim $claim): InlineExtension {
+                $node = $claim->typedNode();
+                $fallback = $node instanceof InlineExtension ? $node->children : [];
 
-                return $node;
+                return new InlineExtension([], 'host.embed', '1', fallback: $fallback);
             },
-            renderer: static fn (Node $node, RenderHost $host): string => '<b>handled</b>',
+            renderer: static fn (Node $node, RenderHost $host): Element => new Element('b', [], [new Text('handled')]),
         );
         $renderer = new CarveRenderer(['extensions' => [$definition]]);
         self::assertStringContainsString('<b>handled</b>', $renderer->toHtml('Watch :embed[abc].'));
@@ -318,14 +434,14 @@ class CarvePortTest extends TestCase
         $definition = new ExtensionDefinition(
             'host.static',
             '1',
-            matcher: ['form' => 'inline', 'name' => 'static'],
-            transform: static function (Claim $claim): Node {
-                $node = new Node('inline_extension', []);
-                $node->f = ['name' => 'host.static', 'version' => '1', 'fallback' => $claim->node->children ?? []];
+            matcher: new Matcher(InlineExtensionForm::Inline, 'static'),
+            transform: static function (Claim $claim): InlineExtension {
+                $node = $claim->typedNode();
+                $fallback = $node instanceof InlineExtension ? $node->children : [];
 
-                return $node;
+                return new InlineExtension([], 'host.static', '1', fallback: $fallback);
             },
-            buildTimeRenderer: static fn (Node $node, RenderHost $host): string => '<b>static</b>',
+            buildTimeRenderer: static fn (Node $node, RenderHost $host): Element => new Element('b', [], [new Text('static')]),
         );
         $renderer = new CarveRenderer(['extensions' => [$definition], 'mode' => 'static']);
         self::assertStringContainsString('<b>static</b>', $renderer->toHtml(':static[abc]'));

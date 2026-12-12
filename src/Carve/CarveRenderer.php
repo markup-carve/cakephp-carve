@@ -6,8 +6,12 @@ namespace MarkupCarve\CakeCarve\Carve;
 
 use Cake\Cache\Cache;
 use Cake\Core\Configure;
+use Closure;
 use Composer\InstalledVersions;
 use InvalidArgumentException;
+use MarkupCarve\Carve\Ast\Node\Document;
+use MarkupCarve\Carve\Ast\Node\Frontmatter;
+use MarkupCarve\Carve\Ast\Value\JsonValue;
 use MarkupCarve\Carve\Attrs;
 use MarkupCarve\Carve\Carve;
 use MarkupCarve\Carve\Diagnostics\Diagnostic;
@@ -16,10 +20,35 @@ use MarkupCarve\Carve\Extension\DocumentTransform;
 use MarkupCarve\Carve\Extension\ExtensionDefinition;
 use MarkupCarve\Carve\Extension\ExtensionProvider;
 use MarkupCarve\Carve\Extension\Name;
+use MarkupCarve\Carve\Extension\NodeRenderer;
 use MarkupCarve\Carve\Include\FileResolver;
+use MarkupCarve\Carve\Include\IncludeFailure;
+use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResolver;
+use MarkupCarve\Carve\Include\IncludeResponse;
+use MarkupCarve\Carve\Json\TypedSources;
+use MarkupCarve\Carve\Json\TypedTree;
 use MarkupCarve\Carve\Node;
+use MarkupCarve\Carve\Option\HeadingIds;
+use MarkupCarve\Carve\Option\ImportFormat;
+use MarkupCarve\Carve\Option\Includes;
+use MarkupCarve\Carve\Option\Labels;
+use MarkupCarve\Carve\Option\OptionDefault;
+use MarkupCarve\Carve\Option\PhpImport;
+use MarkupCarve\Carve\Option\Renderers;
+use MarkupCarve\Carve\Option\RenderMode;
+use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\Social;
+use MarkupCarve\Carve\Option\SocialRequest;
+use MarkupCarve\Carve\Option\SocialResolver;
+use MarkupCarve\Carve\Option\SoftBreak;
+use MarkupCarve\Carve\Option\StandardRenderer;
+use MarkupCarve\Carve\Option\UrlPolicy;
+use MarkupCarve\Carve\Options as TypedOptions;
 use MarkupCarve\Carve\Output\OutputWriter;
+use ReflectionFunction;
+use ReflectionNamedType;
+use ReflectionUnionType;
 use RuntimeException;
 
 class CarveRenderer implements CarveRendererInterface
@@ -102,14 +131,14 @@ class CarveRenderer implements CarveRendererInterface
         [$source, $real] = self::readFile($path);
         $effective = $this->options($options);
         $parseOptions = ['headingIds' => $effective['headingIds']] + $this->engineOptions($effective, 'parse', $real);
-        $tree = Carve::parse($source, $parseOptions);
+        $tree = Carve::parse($source, self::typedOptions($parseOptions));
         $dependencies = $this->dependencies($tree, $parseOptions);
         $states = [];
         if (isset($effective['includeRoot']) && is_string($effective['includeRoot'])) {
             $root = realpath($effective['includeRoot']);
             foreach (Carve::includeDependencies($tree) as $dependency) {
-                if ($root !== false && $dependency['file'] !== null) {
-                    $file = $root . '/' . ltrim($dependency['file'], '/');
+                if ($root !== false && $dependency->file !== null) {
+                    $file = $root . '/' . ltrim($dependency->file, '/');
                     $states[$file] = is_file($file) ? hash_file('sha256', $file) : null;
                 }
             }
@@ -164,9 +193,9 @@ class CarveRenderer implements CarveRendererInterface
     public function textLength(string $source, array $options = []): int
     {
         $effective = $this->options($options);
-        $tree = Carve::parse($source, $this->engineOptions($effective, 'parse'));
+        $tree = Carve::parse($source, self::typedOptions($this->engineOptions($effective, 'parse')));
 
-        return mb_strlen(trim(self::plainText($tree)));
+        return mb_strlen(trim(self::plainText(TypedSources::internal($tree))));
     }
 
     public function renderFileAs(string $path, string $format, array $options = []): string
@@ -187,14 +216,14 @@ class CarveRenderer implements CarveRendererInterface
         $options = $this->engineOptions($this->options([]), 'parse');
         unset($options['includes']);
 
-        return Carve::format($source, $options + ['alignTables' => $alignTables]);
+        return Carve::format($source, self::typedOptions($options + ['alignTables' => $alignTables]));
     }
 
     public function lint(string $source): array
     {
         $options = $this->engineOptions($this->options([]), 'parse');
 
-        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, $options));
+        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
     }
 
     public function lintFile(string $path, array $options = []): array
@@ -203,11 +232,11 @@ class CarveRenderer implements CarveRendererInterface
         $effective = $this->options($options);
         $engine = $this->engineOptions($effective, 'parse', $real);
         $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source), Carve::lint($source, $engine))
-            : Carve::lint($source, $engine);
+            ? array_merge(Carve::lint($source), Carve::lint($source, self::typedOptions($engine)))
+            : Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {
-            $key = serialize([$finding->code, $finding->file, $finding->startOffset, $finding->endOffset]);
+            $key = serialize([$finding->code->value, $finding->file, $finding->range?->startOffset, $finding->range?->endOffset]);
             $unique[$key] = $finding;
         }
 
@@ -226,7 +255,7 @@ class CarveRenderer implements CarveRendererInterface
     {
         if ($from === 'html') {
             $effective = $this->options([]);
-            $result = Carve::importDocument($source, ['from' => 'html', 'rawHtml' => $effective['rawHtml']]);
+            $result = Carve::importDocument($source, new TypedOptions(rawHtml: self::boolOption($effective, 'rawHtml')), new PhpImport(ImportFormat::Html));
 
             return new ImportResult($result->source, 'html', $result->diagnostics, $result);
         }
@@ -236,7 +265,7 @@ class CarveRenderer implements CarveRendererInterface
             'djot' => 'djot',
             default => throw new InvalidArgumentException('Unknown Carve import format: ' . $from),
         };
-        $result = Carve::importDocument($source, ['from' => $format]);
+        $result = Carve::importDocument($source, new TypedOptions(), new PhpImport(ImportFormat::from($format)));
 
         return new ImportResult($result->source, $from, $result->diagnostics, $result);
     }
@@ -271,6 +300,241 @@ class CarveRenderer implements CarveRendererInterface
         }
 
         return $effective;
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function typedOptions(array $settings): TypedOptions
+    {
+        $includes = $settings['includes'] ?? null;
+        if (is_array($includes) && is_callable($includes['resolver']) && !$includes['resolver'] instanceof Closure) {
+            $includes['resolver'] = Closure::fromCallable($includes['resolver']);
+        }
+        if (is_array($includes) && $includes['resolver'] instanceof Closure && !self::acceptsRequest($includes['resolver'], IncludeRequest::class)) {
+            $legacyResolver = $includes['resolver'];
+            $includes['resolver'] = static function (IncludeRequest $request) use ($legacyResolver): IncludeResponse {
+                $answer = $legacyResolver([
+                    'path' => $request->path,
+                    'budget' => $request->budget,
+                    'options' => $request->options === null ? [] : array_filter([
+                        'lines' => $request->options->lines,
+                        'region' => $request->options->region,
+                        'rows' => $request->options->rows,
+                        'cols' => $request->options->cols,
+                        'shift' => $request->options->shift,
+                        'code' => $request->options->code,
+                    ], static fn ($value): bool => $value !== null),
+                    'section' => $request->section,
+                    'from' => $request->from,
+                ]);
+
+                return new IncludeResponse(
+                    text: $answer['text'] ?? null,
+                    id: $answer['id'] ?? null,
+                    failure: isset($answer['failure']) ? IncludeFailure::from($answer['failure']) : null,
+                );
+            };
+        }
+        $renderers = $settings['renderers'] ?? null;
+        if (is_array($renderers)) {
+            $resolved = [];
+            foreach ($renderers as $name => $renderer) {
+                if (!is_string($name)) {
+                    throw new InvalidArgumentException('Invalid Carve renderer name.');
+                }
+                if ($renderer === 'standard') {
+                    $renderer = new StandardRenderer();
+                }
+                if (!$renderer instanceof NodeRenderer && !$renderer instanceof Closure && !$renderer instanceof StandardRenderer) {
+                    throw new InvalidArgumentException('Invalid Carve renderer.');
+                }
+                $resolved[$name] = $renderer;
+            }
+            $renderers = new Renderers($resolved);
+        }
+        $extensions = $settings['extensions'] ?? null;
+        if (is_array($extensions)) {
+            $selected = [];
+            foreach ($extensions as $extension) {
+                if (!$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider && !$extension instanceof Name) {
+                    throw new InvalidArgumentException('Invalid Carve extension.');
+                }
+                $selected[] = $extension;
+            }
+            $extensions = $selected;
+        } else {
+            $extensions = OptionDefault::Unset;
+        }
+        $social = $settings['social'] ?? null;
+        if (is_array($social) && $social !== []) {
+            $mentionResolver = $social['resolveMention'] ?? null;
+            $tagResolver = $social['resolveTag'] ?? null;
+            $wrapResolver = static function (Closure $legacy): Closure {
+                return static function (SocialRequest $request) use ($legacy): ?string {
+                    $value = ['kind' => $request->kind->value, 'name' => $request->name];
+                    if ($request->context !== null) {
+                        $value['context'] = json_decode($request->context->json, true, flags: JSON_THROW_ON_ERROR);
+                    }
+
+                    $url = $legacy($value);
+
+                    return is_string($url) ? $url : null;
+                };
+            };
+            if (is_callable($mentionResolver) && !$mentionResolver instanceof SocialResolver) {
+                $mentionResolver = Closure::fromCallable($mentionResolver);
+            }
+            if (is_callable($tagResolver) && !$tagResolver instanceof SocialResolver) {
+                $tagResolver = Closure::fromCallable($tagResolver);
+            }
+            $social = new Social(
+                mentionUrl: is_string($social['mentionUrl'] ?? null) ? $social['mentionUrl'] : null,
+                tagUrl: is_string($social['tagUrl'] ?? null) ? $social['tagUrl'] : null,
+                resolveMention: $mentionResolver instanceof SocialResolver ? $mentionResolver : ($mentionResolver instanceof Closure ? (self::acceptsRequest($mentionResolver, SocialRequest::class) ? $mentionResolver : $wrapResolver($mentionResolver)) : null),
+                resolveTag: $tagResolver instanceof SocialResolver ? $tagResolver : ($tagResolver instanceof Closure ? (self::acceptsRequest($tagResolver, SocialRequest::class) ? $tagResolver : $wrapResolver($tagResolver)) : null),
+                context: array_key_exists('context', $social) ? new JsonValue(json_encode($social['context'], JSON_THROW_ON_ERROR)) : null,
+            );
+        } else {
+            $social = OptionDefault::Unset;
+        }
+        $labels = $settings['labels'] ?? null;
+        if (is_array($labels) && $labels !== []) {
+            $selectedLabels = [];
+            foreach ($labels as $key => $value) {
+                if (!is_string($key) || !is_string($value)) {
+                    throw new InvalidArgumentException('Invalid Carve labels.');
+                }
+                $selectedLabels[$key] = $value;
+            }
+            $core = array_intersect_key($selectedLabels, array_fill_keys([
+                'footnoteBacklink', 'indexBackref', 'tabsGroup', 'codeGroup', 'endnotes', 'tocNav', 'task',
+                'admonitionNote', 'admonitionTip', 'admonitionWarning', 'admonitionDanger', 'admonitionInfo',
+                'admonitionSuccess', 'admonitionExample', 'admonitionQuote',
+            ], true));
+            $labels = new Labels(...$core, extensions: array_diff_key($selectedLabels, $core));
+        } else {
+            $labels = OptionDefault::Unset;
+        }
+        $urlPolicy = $settings['urlPolicy'] ?? null;
+        if (is_array($urlPolicy)) {
+            $allow = $urlPolicy['allow'] ?? null;
+            $deny = $urlPolicy['deny'] ?? null;
+            $urlPolicy = new UrlPolicy(
+                allow: is_array($allow) ? array_values(array_filter($allow, 'is_string')) : null,
+                deny: is_array($deny) ? array_values(array_filter($deny, 'is_string')) : null,
+            );
+        } else {
+            $urlPolicy = OptionDefault::Unset;
+        }
+        $resolver = is_array($includes) ? ($includes['resolver'] ?? null) : null;
+        $file = is_array($includes) ? ($includes['file'] ?? null) : null;
+
+        return new TypedOptions(
+            alignTables: self::boolOption($settings, 'alignTables'),
+            extensions: $extensions,
+            headingIds: is_string($settings['headingIds'] ?? null) ? HeadingIds::from($settings['headingIds']) : OptionDefault::Unset,
+            headingShift: self::intOption($settings, 'headingShift'),
+            includes: ($resolver instanceof Closure || $resolver instanceof IncludeResolver) ? new Includes($resolver, file: is_string($file) ? $file : null) : OptionDefault::Unset,
+            mode: is_string($settings['mode'] ?? null) ? RenderMode::from($settings['mode']) : OptionDefault::Unset,
+            profile: is_string($settings['profile'] ?? null) ? RenderProfile::from($settings['profile']) : OptionDefault::Unset,
+            rawHtml: self::boolOption($settings, 'rawHtml'),
+            renderers: $renderers instanceof Renderers ? $renderers : OptionDefault::Unset,
+            roundtrip: self::boolOption($settings, 'roundtrip'),
+            sections: self::boolOption($settings, 'sections'),
+            smartTypography: self::boolOption($settings, 'smartTypography'),
+            softBreak: is_string($settings['softBreak'] ?? null) ? SoftBreak::from($settings['softBreak']) : OptionDefault::Unset,
+            social: $social,
+            sourceLines: self::boolOption($settings, 'sourceLines'),
+            strictLosses: self::boolOption($settings, 'strictLosses'),
+            symbols: self::stringMapOption($settings, 'symbols'),
+            labels: $labels,
+            urlPolicy: $urlPolicy,
+        );
+    }
+
+    private static function acceptsRequest(Closure $resolver, string $requestClass): bool
+    {
+        $parameters = (new ReflectionFunction($resolver))->getParameters();
+        $type = isset($parameters[0]) ? $parameters[0]->getType() : null;
+        $types = $type instanceof ReflectionUnionType ? $type->getTypes() : [$type];
+        foreach ($types as $namedType) {
+            if ($namedType instanceof ReflectionNamedType && $namedType->getName() === 'array') {
+                return false;
+            }
+        }
+        foreach ($types as $namedType) {
+            if ($namedType instanceof ReflectionNamedType && $namedType->getName() === $requestClass) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param string $key
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function boolOption(array $settings, string $key): OptionDefault|bool
+    {
+        if (!array_key_exists($key, $settings)) {
+            return OptionDefault::Unset;
+        }
+        if (!is_bool($settings[$key])) {
+            throw new InvalidArgumentException('Invalid Carve option: ' . $key);
+        }
+
+        return $settings[$key];
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param string $key
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function intOption(array $settings, string $key): OptionDefault|int
+    {
+        if (!array_key_exists($key, $settings)) {
+            return OptionDefault::Unset;
+        }
+        if (!is_int($settings[$key])) {
+            throw new InvalidArgumentException('Invalid Carve option: ' . $key);
+        }
+
+        return $settings[$key];
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param string $key
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return \MarkupCarve\Carve\Option\OptionDefault|array<string, string>
+     */
+    private static function stringMapOption(array $settings, string $key): OptionDefault|array
+    {
+        if (!array_key_exists($key, $settings)) {
+            return OptionDefault::Unset;
+        }
+        if (!is_array($settings[$key])) {
+            throw new InvalidArgumentException('Invalid Carve option: ' . $key);
+        }
+        $values = [];
+        foreach ($settings[$key] as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                throw new InvalidArgumentException('Invalid Carve option: ' . $key);
+            }
+            $values[$name] = $value;
+        }
+
+        return $values;
     }
 
     /**
@@ -357,33 +621,34 @@ class CarveRenderer implements CarveRendererInterface
     /**
      * @param string $source
      * @param array<string, mixed> $effective
-     * @param \MarkupCarve\Carve\Node|null $tree
+     * @param \MarkupCarve\Carve\Ast\Node\Document|null $tree
      * @param string|null $file
      * @param array<array<string, mixed>> $dependencies
      */
-    private function renderSource(string $source, array $effective, ?string $file = null, ?Node $tree = null, array $dependencies = []): RenderedCarve
+    private function renderSource(string $source, array $effective, ?string $file = null, ?Document $tree = null, array $dependencies = []): RenderedCarve
     {
         $options = $this->engineOptions($effective, 'render', $file);
         [$options['extensions'], $transforms] = self::orderedExtensions(is_array($options['extensions']) ? $options['extensions'] : []);
         $markerName = 'data-carve-host-toc-' . bin2hex(random_bytes(8));
         $renderedTree = null;
-        array_push($transforms, new DocumentTransform('cake.metadata', static function (Node $view) use (&$renderedTree, $markerName): Node {
+        array_push($transforms, new DocumentTransform('cake.metadata', static function (Document $view) use (&$renderedTree, $markerName, $source): Document {
+            $internal = TypedSources::internal($view);
             $index = 0;
-            self::markHeadings($view, $index, $markerName);
-            $renderedTree = $view;
+            self::markHeadings($internal, $index, $markerName);
+            $renderedTree = $internal;
 
-            return $view;
+            return TypedTree::fromInternal($internal, $source);
         }));
-        $rendered = Carve::renderWithDocumentTransforms($source, $transforms, $options);
-        $tree ??= Carve::parse($source, ['headingIds' => $effective['headingIds']] + $this->engineOptions($effective, 'parse', $file));
+        $rendered = Carve::renderWithDocumentTransforms($source, $transforms, self::typedOptions($options));
+        $tree ??= Carve::parse($source, self::typedOptions(['headingIds' => $effective['headingIds']] + $this->engineOptions($effective, 'parse', $file)));
         $frontmatter = null;
         $toc = [];
         foreach ($tree->children ?? [] as $node) {
-            if ($node->type === 'frontmatter') {
-                $frontmatter = ['format' => is_string($node->f['format'] ?? null) ? $node->f['format'] : '', 'content' => is_string($node->f['value'] ?? null) ? $node->f['value'] : ''];
+            if ($node instanceof Frontmatter) {
+                $frontmatter = ['format' => $node->format, 'content' => $node->value];
             }
         }
-        self::headings($renderedTree ?? $tree, $toc);
+        self::headings($renderedTree ?? TypedSources::internal($tree), $toc);
         $shapes = self::markedHeadingShapes($rendered->html, $markerName, $effective['sections'] === true);
         foreach ($toc as $index => &$heading) {
             if (isset($shapes[$index])) {
@@ -457,7 +722,7 @@ class CarveRenderer implements CarveRendererInterface
         if (!$registry->has($target)) {
             throw new RuntimeException('Carve 0.2 ' . $target . ' writer not available yet.');
         }
-        $tree = Carve::parse($source, $this->engineOptions($effective, 'parse', $file));
+        $tree = Carve::parse($source, self::typedOptions($this->engineOptions($effective, 'parse', $file)));
 
         $writerOptions = $target === 'text'
             ? $this->engineOptions($effective, 'render', $file)
@@ -467,22 +732,22 @@ class CarveRenderer implements CarveRendererInterface
                 'urlPolicy' => $effective['urlPolicy'],
             ];
 
-        return Carve::writeTo($target, $tree, $writerOptions, $registry);
+        return Carve::writeTo($target, $tree, self::typedOptions($writerOptions), $registry);
     }
 
     /**
-     * @param \MarkupCarve\Carve\Node $tree
+     * @param \MarkupCarve\Carve\Ast\Node\Document $tree
      * @param array<string, mixed> $options
      *
      * @return array<array<string, mixed>>
      */
-    private function dependencies(Node $tree, array $options): array
+    private function dependencies(Document $tree, array $options): array
     {
-        return array_map(static fn (array $d): array => [
-            'path' => $d['path'],
-            'resolved' => $d['read'],
-            'id' => $d['file'],
-        ], Carve::includeDependencies($tree, $options));
+        return array_map(static fn ($d): array => [
+            'path' => $d->path,
+            'resolved' => $d->read,
+            'id' => $d->file,
+        ], Carve::includeDependencies($tree, self::typedOptions($options)));
     }
 
     /**
@@ -600,13 +865,13 @@ class CarveRenderer implements CarveRendererInterface
      */
     private static function finding(Diagnostic $diagnostic, string $source): array
     {
-        $offset = max(0, $diagnostic->startOffset);
+        $offset = max(0, $diagnostic->range->startOffset ?? 0);
         $prefix = substr($source, 0, $offset);
         $line = substr_count($prefix, "\n") + 1;
         $previous = strrpos($prefix, "\n");
         $column = mb_strlen(substr($prefix, $previous === false ? 0 : $previous + 1)) + 1;
 
-        return ['rule' => $diagnostic->code, 'message' => $diagnostic->message, 'line' => $line, 'column' => $column];
+        return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $line, 'column' => $column];
     }
 
     /**

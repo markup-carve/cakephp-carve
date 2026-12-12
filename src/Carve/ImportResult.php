@@ -30,7 +30,7 @@ final class ImportResult
     {
         return array_values(array_filter(
             $this->diagnostics,
-            static fn (Diagnostic $item): bool => in_array($item->channel, ['import-loss', 'render-loss'], true),
+            static fn (Diagnostic $item): bool => in_array($item->channel->value, ['import-loss', 'render-loss'], true),
         ));
     }
 }
