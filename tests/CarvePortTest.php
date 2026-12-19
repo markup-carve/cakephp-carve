@@ -544,6 +544,12 @@ class CarvePortTest extends TestCase
         self::assertSame([['heading-marker-mixed', 3, 1]], array_map(static fn (array $f): array => [$f['rule'], $f['line'], $f['column']], $findings));
     }
 
+    public function testFindingColumnsSkipTheByteOrderMark(): void
+    {
+        $findings = (new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']]))->lint("\u{FEFF}# A\n\n== B\n");
+        self::assertSame([1, 1], [$findings[0]['line'], $findings[0]['column']]);
+    }
+
     public function testDisabledPresetStaysDisabled(): void
     {
         Configure::write('Carve.presets.comment.platforms', ['github']);

@@ -55,6 +55,11 @@ class CarveCommandTest extends TestCase
         $this->assertErrorContains(':1:1: heading-marker-mixed');
         $this->exec('carve lint --rule heading-marker-mixed --rule heading-marker-mixed=off ' . $source);
         $this->assertExitCode(0);
+        $this->exec('carve lint --rule not-a-rule ' . $this->root);
+        $this->assertExitCode(1);
+        $this->assertErrorContains('Invalid --rule not-a-rule');
+        $this->exec('carve lint --rule heading-marker-mixed=maybe ' . $source);
+        $this->assertExitCode(1);
 
         $html = $this->root . '/input.html';
         file_put_contents($html, '<p>Hi <em>there</em></p>');

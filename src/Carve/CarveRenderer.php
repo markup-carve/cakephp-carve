@@ -1006,13 +1006,9 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                 }
             }
         }
-        $offset = max(0, $range->startOffset ?? 0);
-        $prefix = substr($source, 0, $offset);
-        $line = substr_count($prefix, "\n") + 1;
-        $previous = strrpos($prefix, "\n");
-        $column = mb_strlen(substr($prefix, $previous === false ? 0 : $previous + 1)) + 1;
+        $position = Carve::positionOf($source, max(0, $range->startOffset ?? 0));
 
-        return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $line, 'column' => $column];
+        return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $position->line, 'column' => $position->column];
     }
 
     /**

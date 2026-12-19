@@ -9,6 +9,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
+use MarkupCarve\Carve\Option\LintRule;
 use Throwable;
 
 class LintCommand extends Command
@@ -33,6 +34,11 @@ class LintCommand extends Command
         $rules = [];
         foreach ($args->getArrayOption('rule') ?? [] as $setting) {
             [$rule, $state] = explode('=', (string)$setting, 2) + [1 => 'on'];
+            if (LintRule::tryFrom($rule) === null || !in_array($state, ['on', 'off'], true)) {
+                $io->err('Invalid --rule ' . $setting . ': expected a lint rule id, optionally with =on or =off.');
+
+                return static::CODE_ERROR;
+            }
             $rules[$rule] = $state;
         }
         foreach ($paths as $path) {
