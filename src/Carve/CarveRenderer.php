@@ -261,9 +261,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         [$source, $real] = self::readFile($path);
         $effective = $this->options($options);
         $engine = $this->engineOptions($effective, 'parse', $real) + self::lintSettings($effective);
-        $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source, self::typedOptions(array_diff_key($engine, ['includes' => true]))), Carve::lint($source, self::typedOptions($engine)))
-            : Carve::lint($source, self::typedOptions($engine));
+        $findings = Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {
             $key = serialize([$finding->code->value, $finding->file, $finding->range?->startOffset, $finding->range?->endOffset]);
