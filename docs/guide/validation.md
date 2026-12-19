@@ -38,6 +38,6 @@ $validator->add('body', 'carve', [
 ]);
 ```
 
-`CarveValidation::valid("# A\n\n== B\n", ['lint' => true, 'lintRules' => ['heading-marker-mixed']])` returns `Carve content has lint findings: 1:1 heading-marker-mixed: ...`; without `lintRules` the same text passes. The application-wide `rules` config applies too. IDs that are not configurable lint rules, such as `duplicate-id`, only filter findings.
+`CarveValidation::valid("# A\n\n== B\n", ['lint' => true, 'lintRules' => ['heading-marker-mixed']])` returns `Carve content has lint findings: 1:1 heading-marker-mixed: ...`; without `lintRules` the same text passes. The `rules` and `platforms` settings of the config and of the selected `preset` apply too; `lintRules` and `ignoreLintRules` win over them. IDs that are not configurable lint rules, such as `duplicate-id`, only filter findings.
 
 Profile violations return `Carve content contains markup disallowed by its profile.` Lint and parse messages show up to three findings with line, column, rule, and message. The plugin maps Carve diagnostic codes to rule names and byte offsets to line and column. See [safe mode](safe-mode.md) for render settings to pair with validation.

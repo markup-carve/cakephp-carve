@@ -447,10 +447,15 @@ class CarvePortTest extends TestCase
         self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['not-a-carve-rule']]));
 
         Configure::write('Carve.presets.default.rules', ['heading-marker-mixed' => 'off']);
+        Configure::write('Carve.presets.editor', ['rules' => ['heading-marker-mixed' => 'on'], 'platforms' => ['github']]);
         try {
             self::assertIsString(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed']]));
+            self::assertIsString(CarveValidation::valid($source, ['preset' => 'editor', 'lint' => true]));
+            self::assertIsString(CarveValidation::valid("See #123.\n", ['preset' => 'editor', 'lint' => true]));
+            self::assertTrue(CarveValidation::valid($source, ['preset' => 'editor', 'lint' => true, 'ignoreLintRules' => ['heading-marker-mixed']]));
         } finally {
             Configure::delete('Carve.presets.default.rules');
+            Configure::delete('Carve.presets.editor');
         }
     }
 
@@ -462,6 +467,12 @@ class CarvePortTest extends TestCase
         self::assertContains('platform-issue-reference', array_column((new CarveRenderer(['platforms' => [Platform::Github]]))->lint($source), 'rule'));
         $off = new CarveRenderer(['platforms' => ['github'], 'rules' => ['platform-issue-reference' => 'off']]);
         self::assertNotContains('platform-issue-reference', array_column($off->lint($source), 'rule'));
+        Configure::write('Carve.platforms', ['github']);
+        try {
+            self::assertNotContains('platform-issue-reference', array_column((new CarveRenderer(['platforms' => []]))->lint($source), 'rule'));
+        } finally {
+            Configure::delete('Carve.platforms');
+        }
         $this->expectException(InvalidArgumentException::class);
         (new CarveRenderer(['platforms' => ['gitlab']]))->lint($source);
     }

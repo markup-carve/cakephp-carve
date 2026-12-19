@@ -101,7 +101,7 @@ class CarveRenderer implements CarveRendererInterface
         $global = is_array($global) ? $global : [];
         $this->config = array_replace_recursive($defaults, $global, $config);
         foreach ([$global, $config] as $override) {
-            foreach (['extensions', 'renderers', 'writers', 'urlPolicy', 'includes'] as $key) {
+            foreach (['extensions', 'renderers', 'writers', 'urlPolicy', 'includes', 'platforms'] as $key) {
                 if (array_key_exists($key, $override)) {
                     $this->config[$key] = $override[$key];
                 }
