@@ -9,6 +9,7 @@ use MarkupCarve\CakeCarve\Carve\LintsWithOptions;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
 use MarkupCarve\Carve\Option\LintRule;
 use MarkupCarve\Carve\Option\RuleState;
+use ReflectionMethod;
 use Throwable;
 use function Cake\I18n\__d;
 
@@ -68,8 +69,7 @@ final class CarveValidation
                 $ignored = is_array($ignored) ? $ignored : [];
                 $findings = [];
                 $lintOptions = ['rules' => self::rules($allowed ?? [], $ignored)] + array_intersect_key($options, ['preset' => true]);
-                // A custom renderer without LintsWithOptions keeps the 0.2.1 behavior: lint() findings, filtered.
-                $lintFindings = $renderer instanceof LintsWithOptions ? $renderer->lintWith($check, $lintOptions) : $renderer->lint($check);
+                $lintFindings = self::lintsWithOptions($renderer) ? $renderer->lintWith($check, $lintOptions) : $renderer->lint($check);
                 foreach ($lintFindings as $finding) {
                     if (
                         ($allowed === null || in_array($finding['rule'], $allowed, true))
@@ -100,6 +100,18 @@ final class CarveValidation
         }
 
         return true;
+    }
+
+    /**
+     * A renderer without `lintWith()`, or one that overrides `lint()` below its `lintWith()`,
+     * keeps the 0.2.1 behavior: its `lint()` findings, filtered.
+     *
+     * @phpstan-assert-if-true \MarkupCarve\CakeCarve\Carve\LintsWithOptions $renderer
+     */
+    private static function lintsWithOptions(object $renderer): bool
+    {
+        return $renderer instanceof LintsWithOptions
+            && (new ReflectionMethod($renderer, 'lint'))->getDeclaringClass()->getName() === (new ReflectionMethod($renderer, 'lintWith'))->getDeclaringClass()->getName();
     }
 
     /**

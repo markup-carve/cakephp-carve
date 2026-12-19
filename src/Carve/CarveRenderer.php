@@ -107,10 +107,17 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                     $this->config[$key] = $override[$key];
                 }
             }
-            // List options inside an overriding preset replace too; a recursive merge would keep old entries.
+            // A platform list in an overriding preset replaces too, and a malformed rules map survives
+            // the recursive merge, so rulesOption() rejects it.
+            if (array_key_exists('rules', $override) && !is_array($override['rules'])) {
+                $this->config['rules'] = $override['rules'];
+            }
             foreach (is_array($override['presets'] ?? null) ? $override['presets'] : [] as $name => $preset) {
-                foreach (is_array($preset) ? array_intersect_key($preset, array_flip($replaced)) : [] as $key => $value) {
-                    $this->config['presets'][$name][$key] = $value;
+                if (is_array($preset) && array_key_exists('platforms', $preset)) {
+                    $this->config['presets'][$name]['platforms'] = $preset['platforms'];
+                }
+                if (is_array($preset) && array_key_exists('rules', $preset) && !is_array($preset['rules'])) {
+                    $this->config['presets'][$name]['rules'] = $preset['rules'];
                 }
             }
         }
@@ -493,7 +500,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
      */
     private static function lintSettings(array $effective): array
     {
-        return ['rules' => $effective['rules'], 'platforms' => $effective['platforms']];
+        return ['rules' => $effective['rules'], 'platforms' => $effective['platforms'], 'headingIds' => $effective['headingIds']];
     }
 
     /**

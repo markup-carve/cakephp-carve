@@ -37,6 +37,7 @@ use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use TestApp\Carve\AlwaysFindingRenderer;
 
 class CarvePortTest extends TestCase
 {
@@ -486,6 +487,34 @@ class CarvePortTest extends TestCase
             self::fail('Expected an invalid rules setting to be rejected.');
         } catch (InvalidArgumentException $exception) {
             self::assertSame('Invalid Carve rules.', $exception->getMessage());
+        }
+    }
+
+    public function testValidationKeepsAnOverriddenLint(): void
+    {
+        Configure::write('Carve.rendererClass', AlwaysFindingRenderer::class);
+        try {
+            self::assertIsString(CarveValidation::valid('Hello', ['lint' => true]));
+        } finally {
+            Configure::delete('Carve.rendererClass');
+        }
+    }
+
+    public function testLintUsesHeadingIds(): void
+    {
+        $source = "# Hello\n\n[go](#hello)\n";
+        $renderer = new CarveRenderer(['headingIds' => 'lower']);
+        self::assertNotContains('broken-fragment-link', array_column($renderer->lint($source), 'rule'));
+    }
+
+    public function testMalformedRulesSurviveConstructorMerge(): void
+    {
+        Configure::write('Carve.rules', 'not-a-map');
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            (new CarveRenderer(['rules' => ['plus-attach' => 'on']]))->lint('x');
+        } finally {
+            Configure::delete('Carve.rules');
         }
     }
 
