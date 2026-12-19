@@ -1006,9 +1006,17 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                 }
             }
         }
-        $position = Carve::positionOf($source, max(0, $range->startOffset ?? 0));
+        $offset = max(0, $range->startOffset ?? 0);
+        $prefix = substr($source, 0, $offset);
+        $line = substr_count($prefix, "\n") + 1;
+        $previous = strrpos($prefix, "\n");
+        $column = mb_strlen(substr($prefix, $previous === false ? 0 : $previous + 1)) + 1;
+        // A byte order mark is no column, as in Carve::positionOf() (C2-T-019).
+        if ($line === 1 && $offset >= 3 && str_starts_with($source, "\u{FEFF}")) {
+            $column--;
+        }
 
-        return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $position->line, 'column' => $position->column];
+        return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $line, 'column' => $column];
     }
 
     /**
