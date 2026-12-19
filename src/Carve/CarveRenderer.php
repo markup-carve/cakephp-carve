@@ -113,10 +113,14 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                 $this->config['rules'] = $override['rules'];
             }
             foreach (is_array($override['presets'] ?? null) ? $override['presets'] : [] as $name => $preset) {
-                if (is_array($preset) && array_key_exists('platforms', $preset)) {
+                // A preset a later layer disabled stays disabled.
+                if (!is_array($preset) || !is_array($this->config['presets']) || !is_array($this->config['presets'][$name] ?? null)) {
+                    continue;
+                }
+                if (array_key_exists('platforms', $preset)) {
                     $this->config['presets'][$name]['platforms'] = $preset['platforms'];
                 }
-                if (is_array($preset) && array_key_exists('rules', $preset) && !is_array($preset['rules'])) {
+                if (array_key_exists('rules', $preset) && !is_array($preset['rules'])) {
                     $this->config['presets'][$name]['rules'] = $preset['rules'];
                 }
             }
@@ -249,7 +253,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         $effective = $this->options($options);
         $options = $this->engineOptions($effective, 'parse') + self::lintSettings($effective);
 
-        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
+        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source, true), Carve::lint($source, self::typedOptions($options)));
     }
 
     public function lintFile(string $path, array $options = []): array
@@ -991,9 +995,20 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
     /**
      * @return array{rule: string, message: string, line: int, column: int}
      */
-    private static function finding(Diagnostic $diagnostic, string $source): array
+    private static function finding(Diagnostic $diagnostic, string $source, bool $atIncludeSite = false): array
     {
-        $offset = max(0, $diagnostic->range->startOffset ?? 0);
+        $range = $diagnostic->range;
+        // A string has no file to point into, so a finding in included text points at its include in the string.
+        if ($atIncludeSite && $diagnostic->file !== null) {
+            foreach ($diagnostic->includedBy ?? [] as $site) {
+                if ($site->file === null) {
+                    $range = $site->range;
+
+                    break;
+                }
+            }
+        }
+        $offset = max(0, $range->startOffset ?? 0);
         $prefix = substr($source, 0, $offset);
         $line = substr_count($prefix, "\n") + 1;
         $previous = strrpos($prefix, "\n");

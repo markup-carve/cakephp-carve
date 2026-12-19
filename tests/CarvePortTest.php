@@ -536,6 +536,25 @@ class CarvePortTest extends TestCase
         }
     }
 
+    public function testIncludedFindingPointsAtItsIncludeSite(): void
+    {
+        $resolver = static fn (array $request): array => ['text' => "intro\n\n# A\n\n== B\n", 'id' => 'child.crv'];
+        $renderer = new CarveRenderer(['includeResolver' => $resolver, 'rules' => ['heading-marker-mixed' => 'on']]);
+        $findings = $renderer->lint("Top.\n\n{{ child.crv }}\n");
+        self::assertSame([['heading-marker-mixed', 3, 1]], array_map(static fn (array $f): array => [$f['rule'], $f['line'], $f['column']], $findings));
+    }
+
+    public function testDisabledPresetStaysDisabled(): void
+    {
+        Configure::write('Carve.presets.comment.platforms', ['github']);
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            (new CarveRenderer(['presets' => ['comment' => null]]))->render('x', ['preset' => 'comment']);
+        } finally {
+            Configure::delete('Carve.presets.comment.platforms');
+        }
+    }
+
     public function testPresetPlatformsCanBeCleared(): void
     {
         Configure::write('Carve.presets.default.platforms', ['github']);
