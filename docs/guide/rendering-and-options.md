@@ -77,10 +77,11 @@ $renderer = new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']]);
 $findings = $renderer->lint("# A\n\n== B\n");
 // [['rule' => 'heading-marker-mixed', 'line' => 1, 'column' => 1, ...]]
 
+$findings = $renderer->lintWith("# A\n\n== B\n", ['preset' => 'comment', 'rules' => ['plus-attach' => 'on']]);
 $findings = $renderer->lintFile(ROOT . '/content/article.crv', ['rules' => ['heading-marker-mixed' => 'off']]);
 ```
 
-Settings merge per rule: a call can switch one rule without dropping the configured ones. An unknown rule ID raises `InvalidArgumentException`. The `platform-*` rules run only when `platforms` lists `github`, for example `['platforms' => ['github']]` reports `#123` as `platform-issue-reference`; `rules` can still turn one of them off.
+`lintWith()` lints a string with call options, as `lintFile()` does for a file. Settings merge per rule: a call can switch one rule without dropping the configured ones. An unknown rule ID raises `InvalidArgumentException`. The `platform-*` rules run only when `platforms` lists `github`, for example `['platforms' => ['github']]` reports `#123` as `platform-issue-reference`; `rules` can still turn one of them off.
 
 `format()` uses the 0.2 canonical source writer. `lint()` exposes the 0.2 diagnostic code as `rule`, with message, line, and column. HTML import returns canonical 0.2 source and diagnostics. Markdown, GFM, and Djot imports use the 0.2 importer. BBCode import is unavailable.
 

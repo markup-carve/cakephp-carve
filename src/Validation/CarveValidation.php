@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace MarkupCarve\CakeCarve\Validation;
 
 use InvalidArgumentException;
-use MarkupCarve\CakeCarve\Carve\CarveRendererInterface;
+use MarkupCarve\CakeCarve\Carve\LintsWithOptions;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
 use MarkupCarve\Carve\Option\LintRule;
 use MarkupCarve\Carve\Option\RuleState;
@@ -67,8 +67,10 @@ final class CarveValidation
                 $ignored = $options['ignoreLintRules'] ?? [];
                 $ignored = is_array($ignored) ? $ignored : [];
                 $findings = [];
-                $linter = self::linter($renderer, $options['preset'] ?? 'default', self::rules($allowed ?? [], $ignored));
-                foreach ($linter->lint($check) as $finding) {
+                $lintOptions = ['rules' => self::rules($allowed ?? [], $ignored)] + array_intersect_key($options, ['preset' => true]);
+                // A custom renderer without LintsWithOptions keeps the 0.2.1 behavior: lint() findings, filtered.
+                $lintFindings = $renderer instanceof LintsWithOptions ? $renderer->lintWith($check, $lintOptions) : $renderer->lint($check);
+                foreach ($lintFindings as $finding) {
                     if (
                         ($allowed === null || in_array($finding['rule'], $allowed, true))
                         && !in_array($finding['rule'], $ignored, true)
@@ -98,32 +100,6 @@ final class CarveValidation
         }
 
         return true;
-    }
-
-    /**
-     * `lint()` takes no options, so the selected preset's lint settings, with the validation rules
-     * on top, become the default preset of a separate renderer.
-     *
-     * @param \MarkupCarve\CakeCarve\Carve\CarveRendererInterface $renderer
-     * @param mixed $preset
-     * @param array<string, \MarkupCarve\Carve\Option\RuleState> $rules
-     */
-    private static function linter(CarveRendererInterface $renderer, mixed $preset, array $rules): CarveRendererInterface
-    {
-        if ($preset === 'default' && $rules === []) {
-            return $renderer;
-        }
-        $effective = $renderer->resolveOptions(['preset' => $preset]);
-        $configured = is_array($effective['rules'] ?? null) ? $effective['rules'] : [];
-
-        return RendererFactory::create([
-            'presets' => [
-                'default' => [
-                    'rules' => array_replace($configured, $rules),
-                    'platforms' => $effective['platforms'] ?? [],
-                ],
-            ],
-        ]);
     }
 
     /**

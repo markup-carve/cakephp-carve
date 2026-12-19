@@ -55,7 +55,7 @@ use ReflectionNamedType;
 use ReflectionUnionType;
 use RuntimeException;
 
-class CarveRenderer implements CarveRendererInterface
+class CarveRenderer implements CarveRendererInterface, LintsWithOptions
 {
     /**
      * @var array<string, mixed>
@@ -100,10 +100,17 @@ class CarveRenderer implements CarveRendererInterface
         $global = Configure::read('Carve');
         $global = is_array($global) ? $global : [];
         $this->config = array_replace_recursive($defaults, $global, $config);
+        $replaced = ['extensions', 'renderers', 'writers', 'urlPolicy', 'includes', 'platforms'];
         foreach ([$global, $config] as $override) {
-            foreach (['extensions', 'renderers', 'writers', 'urlPolicy', 'includes', 'platforms'] as $key) {
+            foreach ($replaced as $key) {
                 if (array_key_exists($key, $override)) {
                     $this->config[$key] = $override[$key];
+                }
+            }
+            // List options inside an overriding preset replace too; a recursive merge would keep old entries.
+            foreach (is_array($override['presets'] ?? null) ? $override['presets'] : [] as $name => $preset) {
+                foreach (is_array($preset) ? array_intersect_key($preset, array_flip($replaced)) : [] as $key => $value) {
+                    $this->config['presets'][$name][$key] = $value;
                 }
             }
         }
@@ -227,7 +234,12 @@ class CarveRenderer implements CarveRendererInterface
 
     public function lint(string $source): array
     {
-        $effective = $this->options([]);
+        return $this->lintWith($source);
+    }
+
+    public function lintWith(string $source, array $options = []): array
+    {
+        $effective = $this->options($options);
         $options = $this->engineOptions($effective, 'parse') + self::lintSettings($effective);
 
         return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
@@ -300,10 +312,15 @@ class CarveRenderer implements CarveRendererInterface
 
         $effective = array_replace($this->config, $presets[$name], $options);
         // Rule settings merge per rule id, so a call can switch one rule without dropping the configured ones.
-        $layers = array_filter([$this->config['rules'], $presets[$name]['rules'] ?? null, $options['rules'] ?? null], 'is_array');
-        if (count($layers) > 1 && is_array($effective['rules'])) {
-            $effective['rules'] = array_replace(...array_values($layers));
+        $layers = [$this->config['rules']];
+        foreach ([$presets[$name], $options] as $layer) {
+            if (array_key_exists('rules', $layer)) {
+                $layers[] = $layer['rules'];
+            }
         }
+        // A malformed layer stays in place, so rulesOption() rejects it.
+        $maps = array_filter($layers, 'is_array');
+        $effective['rules'] = count($maps) === count($layers) ? array_replace(...$maps) : current(array_diff_key($layers, $maps));
         $allowed = ['rendererClass', 'className', 'debug'];
         foreach (array_keys($effective) as $key) {
             if (!array_key_exists($key, $this->config) && !in_array($key, $allowed, true)) {

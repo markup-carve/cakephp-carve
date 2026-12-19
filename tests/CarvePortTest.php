@@ -446,6 +446,22 @@ class CarvePortTest extends TestCase
         self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed'], 'ignoreLintRules' => ['heading-marker-mixed']]));
         self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['not-a-carve-rule']]));
 
+        Configure::write('Carve.rules', 'not-a-map');
+        try {
+            $this->assertInvalidValidation($source, ['lint' => true, 'ignoreLintRules' => ['plus-attach']]);
+            $this->assertInvalidValidation($source, ['lint' => true, 'preset' => 'trusted']);
+        } finally {
+            Configure::delete('Carve.rules');
+        }
+        Configure::write('Carve.presets.default.rules', ['heading-marker-mixed' => 'on']);
+        Configure::write('Carve.presets.strictest', ['rules' => ['plus-attach' => 'on']]);
+        try {
+            self::assertIsString(CarveValidation::valid($source, ['lint' => true]));
+            self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'preset' => 'strictest']));
+        } finally {
+            Configure::delete('Carve.presets.default.rules');
+            Configure::delete('Carve.presets.strictest');
+        }
         Configure::write('Carve.presets.default.rules', ['heading-marker-mixed' => 'off']);
         Configure::write('Carve.presets.editor', ['rules' => ['heading-marker-mixed' => 'on'], 'platforms' => ['github']]);
         try {
@@ -456,6 +472,32 @@ class CarvePortTest extends TestCase
         } finally {
             Configure::delete('Carve.presets.default.rules');
             Configure::delete('Carve.presets.editor');
+        }
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $options
+     */
+    private function assertInvalidValidation(string $source, array $options): void
+    {
+        try {
+            CarveValidation::valid($source, $options);
+            self::fail('Expected an invalid rules setting to be rejected.');
+        } catch (InvalidArgumentException $exception) {
+            self::assertSame('Invalid Carve rules.', $exception->getMessage());
+        }
+    }
+
+    public function testPresetPlatformsCanBeCleared(): void
+    {
+        Configure::write('Carve.presets.default.platforms', ['github']);
+        try {
+            self::assertContains('platform-issue-reference', array_column((new CarveRenderer())->lint("See #123.\n"), 'rule'));
+            $renderer = new CarveRenderer(['presets' => ['default' => ['platforms' => []]]]);
+            self::assertNotContains('platform-issue-reference', array_column($renderer->lint("See #123.\n"), 'rule'));
+        } finally {
+            Configure::delete('Carve.presets.default.platforms');
         }
     }
 
