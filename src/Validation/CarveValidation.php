@@ -66,7 +66,9 @@ final class CarveValidation
                 $ignored = $options['ignoreLintRules'] ?? [];
                 $ignored = is_array($ignored) ? $ignored : [];
                 $findings = [];
-                $linter = RendererFactory::create(['rules' => self::rules($allowed ?? [], $ignored)]);
+                $rules = self::rules($allowed ?? [], $ignored);
+                // In the default preset, so the rules also win over rules a configured default preset sets.
+                $linter = $rules === [] ? $renderer : RendererFactory::create(['presets' => ['default' => ['rules' => $rules]]]);
                 foreach ($linter->lint($check) as $finding) {
                     if (
                         ($allowed === null || in_array($finding['rule'], $allowed, true))

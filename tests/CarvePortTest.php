@@ -29,6 +29,7 @@ use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResponse;
 use MarkupCarve\Carve\Json\TypedSources;
+use MarkupCarve\Carve\Option\Platform;
 use MarkupCarve\Carve\Option\RuleState;
 use MarkupCarve\Carve\Option\SocialRequest;
 use MarkupCarve\Carve\Option\SocialResolver;
@@ -302,6 +303,7 @@ class CarvePortTest extends TestCase
             'not a map' => ['heading-marker-mixed'],
             'unknown rule' => [['no-such-rule' => 'on']],
             'bad state' => [['heading-marker-mixed' => 'yes']],
+            'explicit null' => [null],
         ];
     }
 
@@ -443,6 +445,25 @@ class CarvePortTest extends TestCase
         self::assertStringContainsString('1:1 heading-marker-mixed', $message);
         self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed'], 'ignoreLintRules' => ['heading-marker-mixed']]));
         self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['not-a-carve-rule']]));
+
+        Configure::write('Carve.presets.default.rules', ['heading-marker-mixed' => 'off']);
+        try {
+            self::assertIsString(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed']]));
+        } finally {
+            Configure::delete('Carve.presets.default.rules');
+        }
+    }
+
+    public function testPlatformsSettingRunsPlatformRules(): void
+    {
+        $source = "See #123.\n";
+        self::assertNotContains('platform-issue-reference', array_column((new CarveRenderer())->lint($source), 'rule'));
+        self::assertContains('platform-issue-reference', array_column((new CarveRenderer(['platforms' => ['github']]))->lint($source), 'rule'));
+        self::assertContains('platform-issue-reference', array_column((new CarveRenderer(['platforms' => [Platform::Github]]))->lint($source), 'rule'));
+        $off = new CarveRenderer(['platforms' => ['github'], 'rules' => ['platform-issue-reference' => 'off']]);
+        self::assertNotContains('platform-issue-reference', array_column($off->lint($source), 'rule'));
+        $this->expectException(InvalidArgumentException::class);
+        (new CarveRenderer(['platforms' => ['gitlab']]))->lint($source);
     }
 
     public function testValidationCountsResolvedIncludeText(): void

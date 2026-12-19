@@ -41,6 +41,7 @@ Use carve-php enum cases for `profile`, `mode`, `softBreak`, and `headingIds`, o
 | `strictLosses` | Boolean | `false` | Treat render losses as errors. |
 | `roundtrip` | Boolean | `false` | Emit roundtrip carriers. |
 | `rules` | Lint rule ID to `on`, `off`, boolean, or `RuleState` | Empty | Turn lint rules on or off for `lint()` and `lintFile()`. |
+| `platforms` | `github` or `Platform` cases | Empty | Run the platform lint rules (`platform-issue-reference`, `platform-mention-token`). |
 | `symbols`, `labels` | Name to string map | Empty | Override symbols and UI labels. |
 | `includeRoot` | Path or `null` | `null` | Confine file includes to an absolute root. |
 | `includeResolver` | Carve resolver or callable | `null` | Supply custom include content. |
@@ -79,7 +80,7 @@ $findings = $renderer->lint("# A\n\n== B\n");
 $findings = $renderer->lintFile(ROOT . '/content/article.crv', ['rules' => ['heading-marker-mixed' => 'off']]);
 ```
 
-Settings merge per rule: a call can switch one rule without dropping the configured ones. An unknown rule ID raises `InvalidArgumentException`.
+Settings merge per rule: a call can switch one rule without dropping the configured ones. An unknown rule ID raises `InvalidArgumentException`. The `platform-*` rules run only when `platforms` lists `github`, for example `['platforms' => ['github']]` reports `#123` as `platform-issue-reference`; `rules` can still turn one of them off.
 
 `format()` uses the 0.2 canonical source writer. `lint()` exposes the 0.2 diagnostic code as `rule`, with message, line, and column. HTML import returns canonical 0.2 source and diagnostics. Markdown, GFM, and Djot imports use the 0.2 importer. BBCode import is unavailable.
 

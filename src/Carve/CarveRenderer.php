@@ -37,6 +37,7 @@ use MarkupCarve\Carve\Option\Labels;
 use MarkupCarve\Carve\Option\LintRule;
 use MarkupCarve\Carve\Option\OptionDefault;
 use MarkupCarve\Carve\Option\PhpImport;
+use MarkupCarve\Carve\Option\Platform;
 use MarkupCarve\Carve\Option\Renderers;
 use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\RenderProfile;
@@ -80,6 +81,7 @@ class CarveRenderer implements CarveRendererInterface
             'strictLosses' => false,
             'roundtrip' => false,
             'rules' => [],
+            'platforms' => [],
             'symbols' => [],
             'labels' => [],
             'extensions' => [],
@@ -226,7 +228,7 @@ class CarveRenderer implements CarveRendererInterface
     public function lint(string $source): array
     {
         $effective = $this->options([]);
-        $options = $this->engineOptions($effective, 'parse') + ['rules' => $effective['rules']];
+        $options = $this->engineOptions($effective, 'parse') + self::lintSettings($effective);
 
         return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
     }
@@ -235,9 +237,9 @@ class CarveRenderer implements CarveRendererInterface
     {
         [$source, $real] = self::readFile($path);
         $effective = $this->options($options);
-        $engine = $this->engineOptions($effective, 'parse', $real) + ['rules' => $effective['rules']];
+        $engine = $this->engineOptions($effective, 'parse', $real) + self::lintSettings($effective);
         $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source, self::typedOptions(['rules' => $effective['rules']])), Carve::lint($source, self::typedOptions($engine)))
+            ? array_merge(Carve::lint($source, self::typedOptions(self::lintSettings($effective))), Carve::lint($source, self::typedOptions($engine)))
             : Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {
@@ -453,6 +455,7 @@ class CarveRenderer implements CarveRendererInterface
             rawHtml: self::boolOption($settings, 'rawHtml'),
             renderers: $renderers instanceof Renderers ? $renderers : OptionDefault::Unset,
             roundtrip: self::boolOption($settings, 'roundtrip'),
+            platforms: self::platformsOption($settings),
             rules: self::rulesOption($settings),
             sections: self::boolOption($settings, 'sections'),
             smartTypography: self::boolOption($settings, 'smartTypography'),
@@ -467,6 +470,38 @@ class CarveRenderer implements CarveRendererInterface
     }
 
     /**
+     * @param array<string, mixed> $effective
+     *
+     * @return array<string, mixed>
+     */
+    private static function lintSettings(array $effective): array
+    {
+        return ['rules' => $effective['rules'], 'platforms' => $effective['platforms']];
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return \MarkupCarve\Carve\Option\OptionDefault|list<\MarkupCarve\Carve\Option\Platform>
+     */
+    private static function platformsOption(array $settings): OptionDefault|array
+    {
+        $platforms = array_key_exists('platforms', $settings) ? $settings['platforms'] : [];
+        if (!is_array($platforms)) {
+            throw new InvalidArgumentException('Invalid Carve platforms.');
+        }
+        $selected = [];
+        foreach ($platforms as $platform) {
+            $selected[] = $platform instanceof Platform ? $platform : (is_string($platform) ? Platform::tryFrom($platform) : null)
+                ?? throw new InvalidArgumentException('Unknown Carve platform.');
+        }
+
+        return $selected === [] ? OptionDefault::Unset : $selected;
+    }
+
+    /**
      * @param array<string, mixed> $settings
      *
      * @throws \InvalidArgumentException
@@ -475,7 +510,7 @@ class CarveRenderer implements CarveRendererInterface
      */
     private static function rulesOption(array $settings): OptionDefault|array
     {
-        $rules = $settings['rules'] ?? [];
+        $rules = array_key_exists('rules', $settings) ? $settings['rules'] : [];
         if (!is_array($rules)) {
             throw new InvalidArgumentException('Invalid Carve rules.');
         }
