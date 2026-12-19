@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-19
+
+### Fixes
+
+- `lintRules` in `CarveValidation` turns the listed style rules on; with carve-php 0.2.3 they are off by default and a listed rule never fired (#39).
+- Lint uses the configured `headingIds`, so links to generated heading IDs are no longer reported as broken (#39).
+- `lintFile()` with includes lints in one pass, and a finding in included text from `lint()` points at its include (#39).
+- A leading byte order mark no longer shifts lint columns on the first line (#39).
+
+### Improvements
+
+- New `rules` option turns lint rules on or off for `lint()`, `lintFile()` and validation, per rule across config, preset and call (#39).
+- New `platforms` option runs the `platform-*` lint rules (#39).
+- New `lintWith()` lints a string with call options; validation uses the selected preset (#39).
+- `bin/cake carve lint --rule <id>[=on|off]` (#39).
+- Require carve-php 0.2.3 (#39).
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixes
