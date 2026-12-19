@@ -34,11 +34,14 @@ use MarkupCarve\Carve\Option\HeadingIds;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\Carve\Option\Includes;
 use MarkupCarve\Carve\Option\Labels;
+use MarkupCarve\Carve\Option\LintRule;
 use MarkupCarve\Carve\Option\OptionDefault;
 use MarkupCarve\Carve\Option\PhpImport;
+use MarkupCarve\Carve\Option\Platform;
 use MarkupCarve\Carve\Option\Renderers;
 use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\RuleState;
 use MarkupCarve\Carve\Option\Social;
 use MarkupCarve\Carve\Option\SocialRequest;
 use MarkupCarve\Carve\Option\SocialResolver;
@@ -52,7 +55,7 @@ use ReflectionNamedType;
 use ReflectionUnionType;
 use RuntimeException;
 
-class CarveRenderer implements CarveRendererInterface
+class CarveRenderer implements CarveRendererInterface, LintsWithOptions
 {
     /**
      * @var array<string, mixed>
@@ -77,6 +80,8 @@ class CarveRenderer implements CarveRendererInterface
             'sourceLines' => false,
             'strictLosses' => false,
             'roundtrip' => false,
+            'rules' => [],
+            'platforms' => [],
             'symbols' => [],
             'labels' => [],
             'extensions' => [],
@@ -95,10 +100,28 @@ class CarveRenderer implements CarveRendererInterface
         $global = Configure::read('Carve');
         $global = is_array($global) ? $global : [];
         $this->config = array_replace_recursive($defaults, $global, $config);
+        $replaced = ['extensions', 'renderers', 'writers', 'urlPolicy', 'includes', 'platforms'];
         foreach ([$global, $config] as $override) {
-            foreach (['extensions', 'renderers', 'writers', 'urlPolicy', 'includes'] as $key) {
+            foreach ($replaced as $key) {
                 if (array_key_exists($key, $override)) {
                     $this->config[$key] = $override[$key];
+                }
+            }
+            // A platform list in an overriding preset replaces too, and a malformed rules map survives
+            // the recursive merge, so rulesOption() rejects it.
+            if (array_key_exists('rules', $override) && !is_array($override['rules'])) {
+                $this->config['rules'] = $override['rules'];
+            }
+            foreach (is_array($override['presets'] ?? null) ? $override['presets'] : [] as $name => $preset) {
+                // A preset a later layer disabled stays disabled.
+                if (!is_array($preset) || !is_array($this->config['presets']) || !is_array($this->config['presets'][$name] ?? null)) {
+                    continue;
+                }
+                if (array_key_exists('platforms', $preset)) {
+                    $this->config['presets'][$name]['platforms'] = $preset['platforms'];
+                }
+                if (array_key_exists('rules', $preset) && !is_array($preset['rules'])) {
+                    $this->config['presets'][$name]['rules'] = $preset['rules'];
                 }
             }
         }
@@ -222,19 +245,23 @@ class CarveRenderer implements CarveRendererInterface
 
     public function lint(string $source): array
     {
-        $options = $this->engineOptions($this->options([]), 'parse');
+        return $this->lintWith($source);
+    }
 
-        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
+    public function lintWith(string $source, array $options = []): array
+    {
+        $effective = $this->options($options);
+        $options = $this->engineOptions($effective, 'parse') + self::lintSettings($effective);
+
+        return array_map(static fn (Diagnostic $d): array => self::finding($d, $source, true), Carve::lint($source, self::typedOptions($options)));
     }
 
     public function lintFile(string $path, array $options = []): array
     {
         [$source, $real] = self::readFile($path);
         $effective = $this->options($options);
-        $engine = $this->engineOptions($effective, 'parse', $real);
-        $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source), Carve::lint($source, self::typedOptions($engine)))
-            : Carve::lint($source, self::typedOptions($engine));
+        $engine = $this->engineOptions($effective, 'parse', $real) + self::lintSettings($effective);
+        $findings = Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {
             $key = serialize([$finding->code->value, $finding->file, $finding->range?->startOffset, $finding->range?->endOffset]);
@@ -293,6 +320,16 @@ class CarveRenderer implements CarveRendererInterface
         unset($options['preset']);
 
         $effective = array_replace($this->config, $presets[$name], $options);
+        // Rule settings merge per rule id, so a call can switch one rule without dropping the configured ones.
+        $layers = [$this->config['rules']];
+        foreach ([$presets[$name], $options] as $layer) {
+            if (array_key_exists('rules', $layer)) {
+                $layers[] = $layer['rules'];
+            }
+        }
+        // A malformed layer stays in place, so rulesOption() rejects it.
+        $maps = array_filter($layers, 'is_array');
+        $effective['rules'] = count($maps) === count($layers) ? array_replace(...$maps) : current(array_diff_key($layers, $maps));
         $allowed = ['rendererClass', 'className', 'debug'];
         foreach (array_keys($effective) as $key) {
             if (!array_key_exists($key, $this->config) && !in_array($key, $allowed, true)) {
@@ -444,6 +481,8 @@ class CarveRenderer implements CarveRendererInterface
             rawHtml: self::boolOption($settings, 'rawHtml'),
             renderers: $renderers instanceof Renderers ? $renderers : OptionDefault::Unset,
             roundtrip: self::boolOption($settings, 'roundtrip'),
+            platforms: self::platformsOption($settings),
+            rules: self::rulesOption($settings),
             sections: self::boolOption($settings, 'sections'),
             smartTypography: self::boolOption($settings, 'smartTypography'),
             softBreak: self::enumOption($settings, 'softBreak', SoftBreak::class),
@@ -454,6 +493,70 @@ class CarveRenderer implements CarveRendererInterface
             labels: $labels,
             urlPolicy: $urlPolicy,
         );
+    }
+
+    /**
+     * @param array<string, mixed> $effective
+     *
+     * @return array<string, mixed>
+     */
+    private static function lintSettings(array $effective): array
+    {
+        return ['rules' => $effective['rules'], 'platforms' => $effective['platforms'], 'headingIds' => $effective['headingIds']];
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return \MarkupCarve\Carve\Option\OptionDefault|list<\MarkupCarve\Carve\Option\Platform>
+     */
+    private static function platformsOption(array $settings): OptionDefault|array
+    {
+        $platforms = array_key_exists('platforms', $settings) ? $settings['platforms'] : [];
+        if (!is_array($platforms)) {
+            throw new InvalidArgumentException('Invalid Carve platforms.');
+        }
+        $selected = [];
+        foreach ($platforms as $platform) {
+            $selected[] = $platform instanceof Platform ? $platform : (is_string($platform) ? Platform::tryFrom($platform) : null)
+                ?? throw new InvalidArgumentException('Unknown Carve platform.');
+        }
+
+        return $selected === [] ? OptionDefault::Unset : $selected;
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return \MarkupCarve\Carve\Option\OptionDefault|array<string, \MarkupCarve\Carve\Option\RuleState>
+     */
+    private static function rulesOption(array $settings): OptionDefault|array
+    {
+        $rules = array_key_exists('rules', $settings) ? $settings['rules'] : [];
+        if (!is_array($rules)) {
+            throw new InvalidArgumentException('Invalid Carve rules.');
+        }
+        if ($rules === []) {
+            return OptionDefault::Unset;
+        }
+        $states = [];
+        foreach ($rules as $rule => $state) {
+            if (!is_string($rule) || LintRule::tryFrom($rule) === null) {
+                throw new InvalidArgumentException('Unknown Carve lint rule: ' . $rule);
+            }
+            $states[$rule] = match (true) {
+                $state instanceof RuleState => $state,
+                $state === true, $state === 'on' => RuleState::On,
+                $state === false, $state === 'off' => RuleState::Off,
+                default => throw new InvalidArgumentException('Carve rule ' . $rule . ' must be on or off.'),
+            };
+        }
+
+        return $states;
     }
 
     /**
@@ -890,13 +993,28 @@ class CarveRenderer implements CarveRendererInterface
     /**
      * @return array{rule: string, message: string, line: int, column: int}
      */
-    private static function finding(Diagnostic $diagnostic, string $source): array
+    private static function finding(Diagnostic $diagnostic, string $source, bool $atIncludeSite = false): array
     {
-        $offset = max(0, $diagnostic->range->startOffset ?? 0);
+        $range = $diagnostic->range;
+        // A string has no file to point into, so a finding in included text points at its include in the string.
+        if ($atIncludeSite && $diagnostic->file !== null) {
+            foreach ($diagnostic->includedBy ?? [] as $site) {
+                if ($site->file === null) {
+                    $range = $site->range;
+
+                    break;
+                }
+            }
+        }
+        $offset = max(0, $range->startOffset ?? 0);
         $prefix = substr($source, 0, $offset);
         $line = substr_count($prefix, "\n") + 1;
         $previous = strrpos($prefix, "\n");
         $column = mb_strlen(substr($prefix, $previous === false ? 0 : $previous + 1)) + 1;
+        // A byte order mark is no column, as in Carve::positionOf() (C2-T-019).
+        if ($line === 1 && $offset >= 3 && str_starts_with($source, "\u{FEFF}")) {
+            $column--;
+        }
 
         return ['rule' => $diagnostic->code->value, 'message' => $diagnostic->message, 'line' => $line, 'column' => $column];
     }

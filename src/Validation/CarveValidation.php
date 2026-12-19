@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace MarkupCarve\CakeCarve\Validation;
 
 use InvalidArgumentException;
+use MarkupCarve\CakeCarve\Carve\LintsWithOptions;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
+use MarkupCarve\Carve\Option\LintRule;
+use MarkupCarve\Carve\Option\RuleState;
+use ReflectionMethod;
 use Throwable;
 use function Cake\I18n\__d;
 
@@ -64,7 +68,9 @@ final class CarveValidation
                 $ignored = $options['ignoreLintRules'] ?? [];
                 $ignored = is_array($ignored) ? $ignored : [];
                 $findings = [];
-                foreach ($renderer->lint($check) as $finding) {
+                $lintOptions = ['rules' => self::rules($allowed ?? [], $ignored)] + array_intersect_key($options, ['preset' => true]);
+                $lintFindings = self::lintsWithOptions($renderer) ? $renderer->lintWith($check, $lintOptions) : $renderer->lint($check);
+                foreach ($lintFindings as $finding) {
                     if (
                         ($allowed === null || in_array($finding['rule'], $allowed, true))
                         && !in_array($finding['rule'], $ignored, true)
@@ -94,6 +100,44 @@ final class CarveValidation
         }
 
         return true;
+    }
+
+    /**
+     * A renderer without `lintWith()`, or one that overrides `lint()` in a subclass below its `lintWith()`,
+     * keeps the 0.2.1 behavior: its `lint()` findings, filtered.
+     *
+     * @phpstan-assert-if-true \MarkupCarve\CakeCarve\Carve\LintsWithOptions $renderer
+     */
+    private static function lintsWithOptions(object $renderer): bool
+    {
+        return $renderer instanceof LintsWithOptions
+            && !is_subclass_of((new ReflectionMethod($renderer, 'lint'))->getDeclaringClass()->getName(), (new ReflectionMethod($renderer, 'lintWith'))->getDeclaringClass()->getName());
+    }
+
+    /**
+     * Turns listed rules on and ignored rules off, so a style rule that is off by default can fire.
+     * Ids the engine does not know stay plain filters, as before 0.2.3.
+     *
+     * @param array<mixed> $allowed
+     * @param array<mixed> $ignored
+     *
+     * @return array<string, \MarkupCarve\Carve\Option\RuleState>
+     */
+    private static function rules(array $allowed, array $ignored): array
+    {
+        $rules = [];
+        foreach ($allowed as $rule) {
+            if (is_string($rule) && LintRule::tryFrom($rule) !== null) {
+                $rules[$rule] = RuleState::On;
+            }
+        }
+        foreach ($ignored as $rule) {
+            if (is_string($rule) && LintRule::tryFrom($rule) !== null) {
+                $rules[$rule] = RuleState::Off;
+            }
+        }
+
+        return $rules;
     }
 
     /**

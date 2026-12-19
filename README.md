@@ -29,6 +29,7 @@ $result = $carve->render('# Hello', ['preset' => 'comment']);
 $headings = $result->toc();
 $formatted = $carve->format("a  \nb\n");
 $findings = $carve->lint("{#a}\nx\n\n{#a}\ny\n");
+$styleFindings = (new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']]))->lint("# A\n\n== B\n");
 $imported = $carve->import('<p>Hello</p>', 'html');
 ```
 
