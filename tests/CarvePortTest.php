@@ -29,10 +29,12 @@ use MarkupCarve\Carve\Extension\RenderHost;
 use MarkupCarve\Carve\Include\IncludeRequest;
 use MarkupCarve\Carve\Include\IncludeResponse;
 use MarkupCarve\Carve\Json\TypedSources;
+use MarkupCarve\Carve\Option\RuleState;
 use MarkupCarve\Carve\Option\SocialRequest;
 use MarkupCarve\Carve\Option\SocialResolver;
 use MarkupCarve\Carve\Options;
 use MarkupCarve\Carve\Output\OutputWriter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class CarvePortTest extends TestCase
@@ -251,6 +253,65 @@ class CarvePortTest extends TestCase
         self::assertSame(4, $findings[0]['line']);
     }
 
+    /**
+     * @return array<string, array{mixed, bool}>
+     */
+    public static function styleRuleSettingProvider(): array
+    {
+        return [
+            'default stays off' => [null, false],
+            'string on' => ['on', true],
+            'boolean on' => [true, true],
+            'enum on' => [RuleState::On, true],
+            'string off' => ['off', false],
+            'boolean off' => [false, false],
+        ];
+    }
+
+    #[DataProvider('styleRuleSettingProvider')]
+    public function testRulesSettingTurnsStyleRuleOn(mixed $state, bool $fires): void
+    {
+        $config = $state === null ? [] : ['rules' => ['heading-marker-mixed' => $state]];
+        $rules = array_column((new CarveRenderer($config))->lint("# A\n\n== B\n"), 'rule');
+        self::assertSame($fires, in_array('heading-marker-mixed', $rules, true));
+    }
+
+    public function testRulesSettingMergesConfigAndCallPerRule(): void
+    {
+        $root = sys_get_temp_dir() . '/cake-carve-rules-' . bin2hex(random_bytes(5));
+        mkdir($root);
+        file_put_contents($root . '/main.crv', "# A\n\n== B\n");
+        try {
+            $renderer = new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']]);
+            $rules = array_column($renderer->lintFile($root . '/main.crv', ['rules' => ['plus-attach' => 'off']]), 'rule');
+            self::assertSame(['heading-marker-mixed'], $rules);
+            $rules = array_column($renderer->lintFile($root . '/main.crv', ['includeRoot' => $root, 'rules' => ['heading-marker-mixed' => 'off']]), 'rule');
+            self::assertSame([], $rules);
+        } finally {
+            unlink($root . '/main.crv');
+            rmdir($root);
+        }
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function invalidRulesProvider(): array
+    {
+        return [
+            'not a map' => ['heading-marker-mixed'],
+            'unknown rule' => [['no-such-rule' => 'on']],
+            'bad state' => [['heading-marker-mixed' => 'yes']],
+        ];
+    }
+
+    #[DataProvider('invalidRulesProvider')]
+    public function testInvalidRulesSettingIsRejected(mixed $rules): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new CarveRenderer(['rules' => $rules]))->lint('x');
+    }
+
     public function testLintFileUsesIncludes(): void
     {
         $root = sys_get_temp_dir() . '/cake-carve-lint-' . bin2hex(random_bytes(5));
@@ -371,6 +432,17 @@ class CarvePortTest extends TestCase
     {
         self::assertTrue(CarveValidation::valid('*Hi*', ['maxLength' => 2]));
         self::assertSame('Carve content is too long.', CarveValidation::valid('*Hello*', ['maxLength' => 2]));
+    }
+
+    public function testValidationLintRulesTurnStyleRulesOn(): void
+    {
+        $source = "# A\n\n== B\n";
+        self::assertTrue(CarveValidation::valid($source, ['lint' => true]));
+        $message = CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed']]);
+        self::assertIsString($message);
+        self::assertStringContainsString('1:1 heading-marker-mixed', $message);
+        self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['heading-marker-mixed'], 'ignoreLintRules' => ['heading-marker-mixed']]));
+        self::assertTrue(CarveValidation::valid($source, ['lint' => true, 'lintRules' => ['not-a-carve-rule']]));
     }
 
     public function testValidationCountsResolvedIncludeText(): void

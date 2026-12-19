@@ -6,6 +6,8 @@ namespace MarkupCarve\CakeCarve\Validation;
 
 use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
+use MarkupCarve\Carve\Option\LintRule;
+use MarkupCarve\Carve\Option\RuleState;
 use Throwable;
 use function Cake\I18n\__d;
 
@@ -64,7 +66,8 @@ final class CarveValidation
                 $ignored = $options['ignoreLintRules'] ?? [];
                 $ignored = is_array($ignored) ? $ignored : [];
                 $findings = [];
-                foreach ($renderer->lint($check) as $finding) {
+                $linter = RendererFactory::create(['rules' => self::rules($allowed ?? [], $ignored)]);
+                foreach ($linter->lint($check) as $finding) {
                     if (
                         ($allowed === null || in_array($finding['rule'], $allowed, true))
                         && !in_array($finding['rule'], $ignored, true)
@@ -94,6 +97,32 @@ final class CarveValidation
         }
 
         return true;
+    }
+
+    /**
+     * Turns listed rules on and ignored rules off, so a style rule that is off by default can fire.
+     * Ids the engine does not know stay plain filters, as before 0.2.3.
+     *
+     * @param array<mixed> $allowed
+     * @param array<mixed> $ignored
+     *
+     * @return array<string, \MarkupCarve\Carve\Option\RuleState>
+     */
+    private static function rules(array $allowed, array $ignored): array
+    {
+        $rules = [];
+        foreach ($allowed as $rule) {
+            if (is_string($rule) && LintRule::tryFrom($rule) !== null) {
+                $rules[$rule] = RuleState::On;
+            }
+        }
+        foreach ($ignored as $rule) {
+            if (is_string($rule) && LintRule::tryFrom($rule) !== null) {
+                $rules[$rule] = RuleState::Off;
+            }
+        }
+
+        return $rules;
     }
 
     /**

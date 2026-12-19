@@ -16,7 +16,8 @@ class LintCommand extends Command
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         return $parser->addArgument('files', ['separator' => ',', 'required' => true])
-            ->addOption('include-root', ['help' => 'Absolute root for include linting']);
+            ->addOption('include-root', ['help' => 'Absolute root for include linting'])
+            ->addOption('rule', ['help' => 'Turn a lint rule on (`id` or `id=on`) or off (`id=off`); repeatable', 'multiple' => true]);
     }
 
     public function execute(Arguments $args, ConsoleIo $io): int
@@ -29,10 +30,18 @@ class LintCommand extends Command
 
             return static::CODE_ERROR;
         }
+        $rules = [];
+        foreach ($args->getArrayOption('rule') ?? [] as $setting) {
+            [$rule, $state] = explode('=', (string)$setting, 2) + [1 => 'on'];
+            $rules[$rule] = $state;
+        }
         foreach ($paths as $path) {
             try {
                 $root = $args->getOption('include-root');
                 $options = is_string($root) ? ['includeRoot' => $root] : [];
+                if ($rules !== []) {
+                    $options['rules'] = $rules;
+                }
                 foreach (RendererFactory::create()->lintFile($path, $options) as $finding) {
                     $io->err(sprintf('%s:%d:%d: %s: %s', $finding['file'] ?? $path, $finding['line'], $finding['column'], $finding['rule'], $finding['message']));
                     $failed = true;

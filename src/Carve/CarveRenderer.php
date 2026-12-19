@@ -34,11 +34,13 @@ use MarkupCarve\Carve\Option\HeadingIds;
 use MarkupCarve\Carve\Option\ImportFormat;
 use MarkupCarve\Carve\Option\Includes;
 use MarkupCarve\Carve\Option\Labels;
+use MarkupCarve\Carve\Option\LintRule;
 use MarkupCarve\Carve\Option\OptionDefault;
 use MarkupCarve\Carve\Option\PhpImport;
 use MarkupCarve\Carve\Option\Renderers;
 use MarkupCarve\Carve\Option\RenderMode;
 use MarkupCarve\Carve\Option\RenderProfile;
+use MarkupCarve\Carve\Option\RuleState;
 use MarkupCarve\Carve\Option\Social;
 use MarkupCarve\Carve\Option\SocialRequest;
 use MarkupCarve\Carve\Option\SocialResolver;
@@ -77,6 +79,7 @@ class CarveRenderer implements CarveRendererInterface
             'sourceLines' => false,
             'strictLosses' => false,
             'roundtrip' => false,
+            'rules' => [],
             'symbols' => [],
             'labels' => [],
             'extensions' => [],
@@ -222,7 +225,8 @@ class CarveRenderer implements CarveRendererInterface
 
     public function lint(string $source): array
     {
-        $options = $this->engineOptions($this->options([]), 'parse');
+        $effective = $this->options([]);
+        $options = $this->engineOptions($effective, 'parse') + ['rules' => $effective['rules']];
 
         return array_map(static fn (Diagnostic $d): array => self::finding($d, $source), Carve::lint($source, self::typedOptions($options)));
     }
@@ -231,9 +235,9 @@ class CarveRenderer implements CarveRendererInterface
     {
         [$source, $real] = self::readFile($path);
         $effective = $this->options($options);
-        $engine = $this->engineOptions($effective, 'parse', $real);
+        $engine = $this->engineOptions($effective, 'parse', $real) + ['rules' => $effective['rules']];
         $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source), Carve::lint($source, self::typedOptions($engine)))
+            ? array_merge(Carve::lint($source, self::typedOptions(['rules' => $effective['rules']])), Carve::lint($source, self::typedOptions($engine)))
             : Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {
@@ -293,6 +297,11 @@ class CarveRenderer implements CarveRendererInterface
         unset($options['preset']);
 
         $effective = array_replace($this->config, $presets[$name], $options);
+        // Rule settings merge per rule id, so a call can switch one rule without dropping the configured ones.
+        $layers = array_filter([$this->config['rules'], $presets[$name]['rules'] ?? null, $options['rules'] ?? null], 'is_array');
+        if (count($layers) > 1 && is_array($effective['rules'])) {
+            $effective['rules'] = array_replace(...array_values($layers));
+        }
         $allowed = ['rendererClass', 'className', 'debug'];
         foreach (array_keys($effective) as $key) {
             if (!array_key_exists($key, $this->config) && !in_array($key, $allowed, true)) {
@@ -444,6 +453,7 @@ class CarveRenderer implements CarveRendererInterface
             rawHtml: self::boolOption($settings, 'rawHtml'),
             renderers: $renderers instanceof Renderers ? $renderers : OptionDefault::Unset,
             roundtrip: self::boolOption($settings, 'roundtrip'),
+            rules: self::rulesOption($settings),
             sections: self::boolOption($settings, 'sections'),
             smartTypography: self::boolOption($settings, 'smartTypography'),
             softBreak: self::enumOption($settings, 'softBreak', SoftBreak::class),
@@ -454,6 +464,38 @@ class CarveRenderer implements CarveRendererInterface
             labels: $labels,
             urlPolicy: $urlPolicy,
         );
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return \MarkupCarve\Carve\Option\OptionDefault|array<string, \MarkupCarve\Carve\Option\RuleState>
+     */
+    private static function rulesOption(array $settings): OptionDefault|array
+    {
+        $rules = $settings['rules'] ?? [];
+        if (!is_array($rules)) {
+            throw new InvalidArgumentException('Invalid Carve rules.');
+        }
+        if ($rules === []) {
+            return OptionDefault::Unset;
+        }
+        $states = [];
+        foreach ($rules as $rule => $state) {
+            if (!is_string($rule) || LintRule::tryFrom($rule) === null) {
+                throw new InvalidArgumentException('Unknown Carve lint rule: ' . $rule);
+            }
+            $states[$rule] = match (true) {
+                $state instanceof RuleState => $state,
+                $state === true, $state === 'on' => RuleState::On,
+                $state === false, $state === 'off' => RuleState::Off,
+                default => throw new InvalidArgumentException('Carve rule ' . $rule . ' must be on or off.'),
+            };
+        }
+
+        return $states;
     }
 
     /**

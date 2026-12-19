@@ -14,6 +14,7 @@ return [
         'sourceLines' => false,
         'strictLosses' => false,
         'roundtrip' => false,
+        'rules' => [], // Lint rule id => 'on' or 'off', e.g. ['heading-marker-mixed' => 'on'].
         'symbols' => [],
         'labels' => [],
         'includeRoot' => null, // Absolute root for renderFile() and lintFile().

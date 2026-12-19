@@ -40,6 +40,7 @@ Use carve-php enum cases for `profile`, `mode`, `softBreak`, and `headingIds`, o
 | `sourceLines` | Boolean | `false` | Add source positions to HTML. |
 | `strictLosses` | Boolean | `false` | Treat render losses as errors. |
 | `roundtrip` | Boolean | `false` | Emit roundtrip carriers. |
+| `rules` | Lint rule ID to `on`, `off`, boolean, or `RuleState` | Empty | Turn lint rules on or off for `lint()` and `lintFile()`. |
 | `symbols`, `labels` | Name to string map | Empty | Override symbols and UI labels. |
 | `includeRoot` | Path or `null` | `null` | Confine file includes to an absolute root. |
 | `includeResolver` | Carve resolver or callable | `null` | Supply custom include content. |
@@ -67,6 +68,18 @@ $source = $renderer->format("a  \nb\n");
 $findings = $renderer->lint("{#a}\nx\n\n{#a}\ny\n");
 $imported = $renderer->import('<p>Hi <em>there</em></p>', 'html');
 ```
+
+Since carve-php 0.2.3, style rules such as `heading-marker-mixed`, `plus-attach` and `table-column-arity` are off by default. Turn them on with the `rules` option, in the `Carve` config or per call:
+
+```php
+$renderer = new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']]);
+$findings = $renderer->lint("# A\n\n== B\n");
+// [['rule' => 'heading-marker-mixed', 'line' => 1, 'column' => 1, ...]]
+
+$findings = $renderer->lintFile(ROOT . '/content/article.crv', ['rules' => ['heading-marker-mixed' => 'off']]);
+```
+
+Settings merge per rule: a call can switch one rule without dropping the configured ones. An unknown rule ID raises `InvalidArgumentException`.
 
 `format()` uses the 0.2 canonical source writer. `lint()` exposes the 0.2 diagnostic code as `rule`, with message, line, and column. HTML import returns canonical 0.2 source and diagnostics. Markdown, GFM, and Djot imports use the 0.2 importer. BBCode import is unavailable.
 

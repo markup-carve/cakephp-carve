@@ -24,9 +24,20 @@ For a five-character limit, `CarveValidation::valid('Hello world', ['preset' => 
 | `profile` | From preset or config | Limits markup; `comment` suits visitor text. |
 | `strict` | `false` | Rejects parse warnings. |
 | `lint` | `false` | Rejects lint findings. |
-| `lintRules` | All rules | Limits lint checks to listed rule IDs. |
-| `ignoreLintRules` | `[]` | Excludes listed lint rule IDs. |
+| `lintRules` | All default rules | Limits lint checks to listed rule IDs and turns listed style rules on. |
+| `ignoreLintRules` | `[]` | Excludes listed lint rule IDs and turns them off. |
 | `minLength` | None | Requires a minimum plain text length. |
 | `maxLength` | None | Sets a maximum plain text length. |
+
+Style rules that are off by default in carve-php 0.2.3 (`heading-marker-mixed`, `plus-attach`, `table-column-arity` and others) fire when `lintRules` names them:
+
+```php
+$validator->add('body', 'carve', [
+    'rule' => ['valid', ['lint' => true, 'lintRules' => ['heading-marker-mixed', 'duplicate-id']]],
+    'provider' => 'carve',
+]);
+```
+
+`CarveValidation::valid("# A\n\n== B\n", ['lint' => true, 'lintRules' => ['heading-marker-mixed']])` returns `Carve content has lint findings: 1:1 heading-marker-mixed: ...`; without `lintRules` the same text passes. The application-wide `rules` config applies too. IDs that are not configurable lint rules, such as `duplicate-id`, only filter findings.
 
 Profile violations return `Carve content contains markup disallowed by its profile.` Lint and parse messages show up to three findings with line, column, rule, and message. The plugin maps Carve diagnostic codes to rule names and byte offsets to line and column. See [safe mode](safe-mode.md) for render settings to pair with validation.
