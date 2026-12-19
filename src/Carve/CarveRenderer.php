@@ -258,7 +258,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         $effective = $this->options($options);
         $engine = $this->engineOptions($effective, 'parse', $real) + self::lintSettings($effective);
         $findings = isset($engine['includes'])
-            ? array_merge(Carve::lint($source, self::typedOptions(self::lintSettings($effective))), Carve::lint($source, self::typedOptions($engine)))
+            ? array_merge(Carve::lint($source, self::typedOptions(array_diff_key($engine, ['includes' => true]))), Carve::lint($source, self::typedOptions($engine)))
             : Carve::lint($source, self::typedOptions($engine));
         $unique = [];
         foreach ($findings as $finding) {

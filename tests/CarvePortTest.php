@@ -38,6 +38,7 @@ use MarkupCarve\Carve\Output\OutputWriter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use TestApp\Carve\AlwaysFindingRenderer;
+use TestApp\Carve\ForwardingLintRenderer;
 
 class CarvePortTest extends TestCase
 {
@@ -495,8 +496,25 @@ class CarvePortTest extends TestCase
         Configure::write('Carve.rendererClass', AlwaysFindingRenderer::class);
         try {
             self::assertIsString(CarveValidation::valid('Hello', ['lint' => true]));
+            Configure::write('Carve.rendererClass', ForwardingLintRenderer::class);
+            self::assertIsString(CarveValidation::valid("# A\n\n== B\n", ['lint' => true, 'lintRules' => ['heading-marker-mixed']]));
         } finally {
             Configure::delete('Carve.rendererClass');
+        }
+    }
+
+    public function testFileLintKeepsExtensionsWithoutIncludes(): void
+    {
+        $root = sys_get_temp_dir() . '/cake-carve-ext-lint-' . bin2hex(random_bytes(5));
+        mkdir($root);
+        file_put_contents($root . '/main.crv', ":cite[@user]\n");
+        try {
+            $renderer = new CarveRenderer(['extensions' => ['citations'], 'platforms' => ['github']]);
+            $plain = array_column($renderer->lintFile($root . '/main.crv'), 'rule');
+            self::assertSame($plain, array_column($renderer->lintFile($root . '/main.crv', ['includeRoot' => $root]), 'rule'));
+        } finally {
+            unlink($root . '/main.crv');
+            rmdir($root);
         }
     }
 

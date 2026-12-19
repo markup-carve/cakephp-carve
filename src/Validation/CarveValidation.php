@@ -103,7 +103,7 @@ final class CarveValidation
     }
 
     /**
-     * A renderer without `lintWith()`, or one that overrides `lint()` below its `lintWith()`,
+     * A renderer without `lintWith()`, or one that overrides `lint()` in a subclass below its `lintWith()`,
      * keeps the 0.2.1 behavior: its `lint()` findings, filtered.
      *
      * @phpstan-assert-if-true \MarkupCarve\CakeCarve\Carve\LintsWithOptions $renderer
@@ -111,7 +111,7 @@ final class CarveValidation
     private static function lintsWithOptions(object $renderer): bool
     {
         return $renderer instanceof LintsWithOptions
-            && (new ReflectionMethod($renderer, 'lint'))->getDeclaringClass()->getName() === (new ReflectionMethod($renderer, 'lintWith'))->getDeclaringClass()->getName();
+            && !is_subclass_of((new ReflectionMethod($renderer, 'lint'))->getDeclaringClass()->getName(), (new ReflectionMethod($renderer, 'lintWith'))->getDeclaringClass()->getName());
     }
 
     /**
