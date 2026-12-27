@@ -164,12 +164,12 @@ class CarveCommandTest extends TestCase
 
     public function testLintKeepsEqualFindingsOfDifferentFiles(): void
     {
-        file_put_contents($this->root . '/main.crv', "{{ composer.crv }}\n");
-        Configure::write('Carve.includeResolver', static fn (array $request): array => ['id' => 'README.md', 'text' => "**Hello**\n"]);
+        file_put_contents($this->root . '/main.crv', "{{ x }}\n");
+        Configure::write('Carve.includeResolver', static fn (array $request): array => ['id' => 'other.crv', 'text' => "**Hello**\n"]);
         $other = $this->root . '/other.crv';
         file_put_contents($other, "**Hello**\n");
         try {
-            $this->exec('carve lint ' . $this->root);
+            $this->exec('carve lint --include-root ' . $this->root . ' ' . $this->root);
             self::assertCount(2, $this->_err?->messages() ?? []);
         } finally {
             Configure::delete('Carve');

@@ -38,13 +38,14 @@ class CarveViewTest extends TestCase
      * @param string $layout
      * @param string $body
      * @param array<string, mixed> $options
+     * @param string $name
      */
-    private function view(string $layout, string $body = "Body.\n", array $options = []): string
+    private function view(string $layout, string $body = "Body.\n", array $options = [], string $name = 'Ada'): string
     {
         file_put_contents($this->root . 'page.crv', $body);
         file_put_contents($this->root . 'layout/site.crv', $layout);
         $view = new CarveView(new ServerRequest(), null, null, $options + ['templatePath' => '', 'template' => 'page', 'layout' => 'site']);
-        $view->set('name', 'Ada');
+        $view->set('name', $name);
 
         return $view->render();
     }
@@ -76,6 +77,19 @@ class CarveViewTest extends TestCase
     public function testBodyStaysABlockWhenTheProfileFlattensItsContainer(): void
     {
         self::assertSame('<p>Top</p><p>Body.</p><p>End</p>', $this->view("::: main\nTop\n{{content}}\nEnd\n:::\n", "Body.\n", ['preset' => 'comment']));
+    }
+
+    public function testMarkerInAViewVariableIsNotTheBody(): void
+    {
+        $layout = "Hi {{name}}\n\n{{content}}\n";
+        $marker = 'carvecontent' . substr(hash('sha256', '0' . $layout), 0, 16);
+        self::assertSame('<p>Hi ' . $marker . "</p>\n<p>Body.</p>", $this->view($layout, name: $marker));
+    }
+
+    public function testRawHtmlAroundTheBodyIsKept(): void
+    {
+        $layout = "```=html\n<!-- <p> -->\n```\n\n{{content}}\n";
+        self::assertSame("<!-- <p> -->\n<p>Body.</p>", $this->view($layout, options: ['rawHtml' => true]));
     }
 
     public function testCachedLayoutIsReused(): void

@@ -9,6 +9,7 @@ use Cake\Event\EventManagerInterface;
 use Cake\Http\Response;
 use Cake\Http\ServerRequest;
 use Cake\View\View;
+use MarkupCarve\CakeCarve\Carve\CarveRendererInterface;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
 use Stringable;
 
@@ -50,15 +51,55 @@ class CarveView extends View
             return '';
         }
         $renderer = RendererFactory::create(array_diff_key($this->getConfig(), array_flip(self::FOREIGN_OPTIONS)));
-        $isLayout = $this->_currentType === static::TYPE_LAYOUT;
-        // Derived from the layout, which cannot hold its own hash, so a cached layout keeps its key.
-        $slot = 'carvecontent' . substr(hash('sha256', $source), 0, 16);
-        $slots = 0;
-        if ($isLayout) {
-            // The body stands in as a paragraph of its own, so the layout is read as one document.
-            $source = preg_replace('/(^[ \t]+)?\{\{content\}\}/m', "\n\n\$1" . $slot . "\n\n", $source, -1, $slots) ?? $source;
+        if ($this->_currentType === static::TYPE_LAYOUT) {
+            return $this->layout($renderer, $source, $dataForView);
         }
-        $source = preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView): string {
+        $result = $renderer->render(self::interpolate($source, $dataForView));
+        $this->set('carve', ['meta' => $result->meta(), 'toc' => $result->toc()]);
+
+        return $result->html();
+    }
+
+    /**
+     * Renders the layout as one document, with a paragraph of its own standing in for the body.
+     *
+     * @param \MarkupCarve\CakeCarve\Carve\CarveRendererInterface $renderer
+     * @param string $layout
+     * @param array<string, mixed> $dataForView
+     */
+    private function layout(CarveRendererInterface $renderer, string $layout, array $dataForView): string
+    {
+        $content = $this->fetch('content');
+        $try = 0;
+        do {
+            // Not random, so a cached layout keeps its key; a view variable that holds the marker gets another one.
+            $slot = 'carvecontent' . substr(hash('sha256', $try++ . $layout), 0, 16);
+            $source = preg_replace('/(^[ \t]+)?\{\{content\}\}/m', "\n\n\$1" . $slot . "\n\n", $layout, -1, $slots) ?? $layout;
+            $source = self::interpolate($source, $dataForView);
+        } while (substr_count($source, $slot) > $slots);
+        $html = $renderer->toHtml($source);
+        if ($slots === 0) {
+            return $html . $content;
+        }
+        // A profile that flattens a container joins its paragraphs, so the text around the body is split again. The
+        // tags and the comment end a paragraph cannot hold keep a `<p>` in raw HTML from matching.
+        $inline = '(?:(?!-->|<\/?(?:p|div|section|h[1-6]|ul|ol|li|dl|dt|dd|table|t[rdh]|blockquote|figure|pre|script|style)\b).)*';
+        $html = preg_replace_callback('/(<p(?: [^>]*)?>)(' . $inline . '?' . $slot . $inline . ')<\/p>/s', static function (array $match) use ($slot): string {
+            $parts = array_map(static fn (string $part): string => trim($part) === '' ? '' : $match[1] . trim($part) . '</p>', explode($slot, $match[2]));
+
+            return implode($slot, $parts);
+        }, $html) ?? $html;
+
+        return str_replace($slot, $content, $html);
+    }
+
+    /**
+     * @param string $source
+     * @param array<string, mixed> $dataForView
+     */
+    private static function interpolate(string $source, array $dataForView): string
+    {
+        return preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView): string {
             $value = $dataForView;
             foreach (explode('.', $match[1]) as $part) {
                 if (!is_array($value) || !array_key_exists($part, $value)) {
@@ -69,27 +110,5 @@ class CarveView extends View
 
             return is_scalar($value) || $value instanceof Stringable ? (string)$value : $match[0];
         }, $source) ?? $source;
-        if ($isLayout) {
-            $html = $renderer->toHtml($source);
-            $content = $this->fetch('content');
-            if ($slots === 0) {
-                return $html . $content;
-            }
-            // A profile that flattens a container joins its paragraphs, so the text around the body is split again.
-            $html = preg_replace_callback('/(<p(?: [^>]*)?>)(.*?)<\/p>/s', static function (array $match) use ($slot): string {
-                if (!str_contains($match[2], $slot)) {
-                    return $match[0];
-                }
-                $parts = array_map(static fn (string $part): string => trim($part) === '' ? '' : $match[1] . trim($part) . '</p>', explode($slot, $match[2]));
-
-                return implode($slot, $parts);
-            }, $html) ?? $html;
-
-            return str_replace($slot, $content, $html);
-        }
-        $result = $renderer->render($source);
-        $this->set('carve', ['meta' => $result->meta(), 'toc' => $result->toc()]);
-
-        return $result->html();
     }
 }
