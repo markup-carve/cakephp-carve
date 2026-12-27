@@ -70,6 +70,6 @@ Create a `.crv` layout, such as `templates/layout/default.crv`:
 {{content}}
 ```
 
-`{{content}}` inserts the rendered body. Frontmatter metadata is available through `{{carve.meta.title}}`; the view also sets `$carve['meta']` and `$carve['toc']`. Put placeholders only in trusted templates, and escape or sanitize untrusted values before assigning view variables used in them.
+`{{content}}` inserts the rendered body as a block of its own. The layout is one document: a link definition or footnote below the placeholder works above it, and a body below a heading sits inside that heading's section. Frontmatter metadata is available through `{{carve.meta.title}}`; the view also sets `$carve['meta']` and `$carve['toc']`. Put placeholders only in trusted templates, and escape or sanitize untrusted values before assigning view variables used in them.
 
 :::

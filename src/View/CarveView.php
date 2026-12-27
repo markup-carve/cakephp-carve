@@ -14,6 +14,13 @@ use Stringable;
 
 class CarveView extends View
 {
+    /**
+     * View options of CakePHP's JSON and XML views, which a controller may set for every view class it offers.
+     *
+     * @var array<string>
+     */
+    private const FOREIGN_OPTIONS = ['serialize', 'jsonOptions', 'jsonp', 'xmlOptions', 'rootNode'];
+
     protected string $_ext = '.crv';
 
     /**
@@ -42,28 +49,36 @@ class CarveView extends View
         if ($source === false) {
             return '';
         }
-        $renderer = RendererFactory::create($this->getConfig());
+        $renderer = RendererFactory::create(array_diff_key($this->getConfig(), array_flip(self::FOREIGN_OPTIONS)));
         $isLayout = $this->_currentType === static::TYPE_LAYOUT;
-        $parts = $isLayout ? explode('{{content}}', $source) : [$source];
-        $parts = array_map(static function (string $part) use ($dataForView): string {
-            return preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView): string {
-                $value = $dataForView;
-                foreach (explode('.', $match[1]) as $part) {
-                    if (!is_array($value) || !array_key_exists($part, $value)) {
-                        return $match[0];
-                    }
-                    $value = $value[$part];
-                }
-
-                return is_scalar($value) || $value instanceof Stringable ? (string)$value : $match[0];
-            }, $part) ?? $part;
-        }, $parts);
+        $slot = 'carvecontent' . bin2hex(random_bytes(8));
+        $slots = 0;
         if ($isLayout) {
-            $html = implode($this->fetch('content'), array_map($renderer->toHtml(...), $parts));
-
-            return count($parts) === 1 ? $html . $this->fetch('content') : $html;
+            // The body stands in as a paragraph of its own, so the layout is read as one document.
+            $source = preg_replace('/(^[ \t]+)?\{\{content\}\}/m', "\n\n\$1" . $slot . "\n\n", $source, -1, $slots) ?? $source;
         }
-        $result = $renderer->render($parts[0]);
+        $source = preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView): string {
+            $value = $dataForView;
+            foreach (explode('.', $match[1]) as $part) {
+                if (!is_array($value) || !array_key_exists($part, $value)) {
+                    return $match[0];
+                }
+                $value = $value[$part];
+            }
+
+            return is_scalar($value) || $value instanceof Stringable ? (string)$value : $match[0];
+        }, $source) ?? $source;
+        if ($isLayout) {
+            $html = $renderer->toHtml($source);
+            $content = $this->fetch('content');
+            if ($slots === 0) {
+                return $html . $content;
+            }
+            $html = preg_replace('/<p(?: [^>]*)?>' . $slot . '<\/p>/', $slot, $html) ?? $html;
+
+            return str_replace($slot, $content, $html);
+        }
+        $result = $renderer->render($source);
         $this->set('carve', ['meta' => $result->meta(), 'toc' => $result->toc()]);
 
         return $result->html();
