@@ -13,7 +13,7 @@ echo $renderer->toHtml('Hello, *CakePHP*.');
 <p>Hello, <strong>CakePHP</strong>.</p>
 ```
 
-`toHtml()` returns an HTML fragment. By default, headings render inside section elements. `render()` returns a `RenderedCarve` with `html()`, `toc()`, `warnings()`, `dependencies()`, `meta()`, and `hasFrontmatter()`. Frontmatter is core syntax in 0.2; it needs no extension registration. JSON metadata works directly, while YAML needs `symfony/yaml` or PHP's `yaml` extension.
+`toHtml()` returns an HTML fragment. By default, headings render inside section elements. `render()` returns a `RenderedCarve` with `html()`, `toc()`, `warnings()`, `suppressedWarnings()`, `dependencies()`, `meta()`, and `hasFrontmatter()`. `toc()` lists the headings the HTML holds with their visible text, so a heading the profile turns into text is not in it. `warnings()` lists up to 100 render losses and always the first one of each rule; `suppressedWarnings()` counts the rest. A warning about included text points at its include. Frontmatter is core syntax in 0.2; it needs no extension registration. JSON metadata works directly, while YAML needs `symfony/yaml` or PHP's `yaml` extension.
 
 ```php
 $result = $renderer->render("---json\n{\"title\":\"Hello\"}\n---\n\n# Hello\n");
@@ -38,7 +38,7 @@ Use carve-php enum cases for `profile`, `mode`, `softBreak`, and `headingIds`, o
 | `headingIds` | Engine heading ID mode | `keep-case` | Choose generated heading IDs. |
 | `social` | Mention and tag URL options | Empty | Link social references. |
 | `sourceLines` | Boolean | `false` | Add source positions to HTML. |
-| `strictLosses` | Boolean | `false` | Treat render losses as errors. |
+| `strictLosses` | Boolean | `false` | Treat render losses as errors: a render or an export with one throws. |
 | `roundtrip` | Boolean | `false` | Emit roundtrip carriers. |
 | `rules` | Lint rule ID to `on`, `off`, boolean, or `RuleState` | Empty | Turn lint rules on or off for `lint()` and `lintFile()`. |
 | `platforms` | `github` or `Platform` cases | Empty | Run the platform lint rules (`platform-issue-reference`, `platform-mention-token`). |
@@ -60,7 +60,7 @@ $result = $renderer->renderFile(ROOT . '/content/article.crv', [
 ]);
 ```
 
-`includeRoot` must contain the entry file. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. `lintFile()` uses the same resolver configuration.
+`includeRoot` must contain the entry file. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. Each include is resolved once per render. `lintFile()` uses the same resolver configuration and gives a finding in included text the resolver's `id` as `file`, with the line and column in that text.
 
 ## Formatting, linting, and import
 
@@ -93,5 +93,7 @@ The `toText()`, `toMarkdown()`, `toAnsi()`, helper, behavior, and CLI methods re
 $renderer = new CarveRenderer(['writers' => [$yourTextWriter]]);
 echo $renderer->toText('Hello');
 ```
+
+The exports use the same `profile`, `urlPolicy`, `smartTypography`, `headingIds`, and `extensions` as the HTML, including the exporters an extension registers. Markdown also applies `social` and a `heading_levels` offset, which the engine's text and ANSI exports do not read. Document transforms run for HTML only.
 
 A writer implements `MarkupCarve\Carve\Output\OutputWriter`. Registration is per renderer call, so one application's writer cannot change another application's registry.

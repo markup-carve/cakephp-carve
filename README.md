@@ -25,7 +25,7 @@ use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 
 $carve = new CarveRenderer();
 $html = $carve->toHtml('# Hello');
-$result = $carve->render('# Hello', ['preset' => 'comment']);
+$result = $carve->render('# Hello');
 $headings = $result->toc();
 $formatted = $carve->format("a  \nb\n");
 $findings = $carve->lint("{#a}\nx\n\n{#a}\ny\n");
