@@ -50,7 +50,7 @@ class FormatCommand extends Command
                 } elseif ($args->getOption('write')) {
                     AtomicWrite::write($path, $formatted);
                 } elseif (!$args->getOption('check')) {
-                    $io->out($formatted, 0);
+                    RawOutput::write($io, $formatted);
                 }
             } catch (Throwable $exception) {
                 $io->err($exception->getMessage());

@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace MarkupCarve\CakeCarve\Test;
 
+use Cake\Command\Command;
+use Cake\Console\ConsoleIo;
+use Cake\Console\ConsoleOutput;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\TestSuite\TestCase;
+use MarkupCarve\CakeCarve\Command\ConvertCommand;
+use MarkupCarve\CakeCarve\Command\FormatCommand;
+use MarkupCarve\CakeCarve\Command\RenderCommand;
 use MarkupCarve\CakeCarve\Test\Fixtures\CarveTestApplication;
 
 class CarveCommandTest extends TestCase
@@ -101,5 +107,54 @@ class CarveCommandTest extends TestCase
         $this->exec('carve convert --from html --check-loss ' . $html);
         $this->assertExitCode(1);
         $this->assertErrorContains('dropped');
+    }
+
+    /**
+     * The integration trait's output keeps the unstyled message, so this writes through CakePHP's own output.
+     *
+     * @param \Cake\Command\Command $command
+     * @param array<string> $arguments
+     */
+    private function stdout(Command $command, array $arguments): string
+    {
+        $file = $this->root . '/stdout';
+        $command->run($arguments, new ConsoleIo(new ConsoleOutput($file), new ConsoleOutput($this->root . '/stderr')));
+
+        return (string)file_get_contents($file);
+    }
+
+    public function testDocumentsReachStdoutUnchanged(): void
+    {
+        $source = $this->root . '/input.crv';
+        $document = "```xml\n<info>Hello</info>\n```\n";
+        file_put_contents($source, $document);
+        self::assertSame($document, $this->stdout(new FormatCommand(), [$source]));
+        self::assertSame("<info>Hello</info>\n", $this->stdout(new RenderCommand(), ['--format', 'text', $source]));
+        self::assertSame($document, $this->stdout(new RenderCommand(), ['--format', 'markdown', $source]));
+        file_put_contents($source, 'a');
+        self::assertSame("<p>a</p>\n", $this->stdout(new RenderCommand(), [$source]));
+        $html = $this->root . '/input.html';
+        file_put_contents($html, '<pre><code>&lt;info&gt;Hello&lt;/info&gt;</code></pre>');
+        self::assertSame("```\n<info>Hello</info>\n```\n", $this->stdout(new ConvertCommand(), ['--from', 'html', $html]));
+    }
+
+    public function testConvertRejectsADirectory(): void
+    {
+        $this->exec('carve convert --from html ' . $this->root);
+        $this->assertExitCode(1);
+        $this->assertOutputEmpty();
+        $this->assertErrorContains('Cannot read input file: ' . $this->root);
+    }
+
+    public function testLintReportsAnIncludedFileOnce(): void
+    {
+        file_put_contents($this->root . '/main.crv', "= Parent\n\n{{ part.crv }}\n");
+        file_put_contents($this->root . '/part.crv', "**Hello**\n\n**Hello**\n");
+        $this->exec('carve lint --include-root ' . $this->root . ' ' . $this->root);
+        $this->assertExitCode(1);
+        $errors = $this->_err?->messages() ?? [];
+        self::assertCount(2, $errors);
+        self::assertStringContainsString('part.crv:1:1: markdown-strong-double-star', $errors[0]);
+        self::assertStringContainsString('part.crv:3:1: markdown-strong-double-star', $errors[1]);
     }
 }

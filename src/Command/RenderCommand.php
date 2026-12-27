@@ -37,7 +37,7 @@ class RenderCommand extends Command
             if (is_string($output)) {
                 AtomicWrite::write($output, $html);
             } else {
-                $io->out($html);
+                RawOutput::write($io, $html);
             }
 
             return static::CODE_SUCCESS;

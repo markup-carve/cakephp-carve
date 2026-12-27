@@ -25,9 +25,11 @@ class ConvertCommand extends Command
     public function execute(Arguments $args, ConsoleIo $io): int
     {
         try {
-            $source = file_get_contents((string)$args->getArgument('file'));
+            $file = (string)$args->getArgument('file');
+            // PHP opens a directory and reads it as an empty string.
+            $source = is_dir($file) ? false : file_get_contents($file);
             if ($source === false) {
-                throw new RuntimeException('Cannot read input file.');
+                throw new RuntimeException('Cannot read input file: ' . $file);
             }
             $result = RendererFactory::create()->import($source, (string)$args->getOption('from'));
             // Checked before writing so a rejected conversion never replaces an existing output file.
@@ -47,7 +49,7 @@ class ConvertCommand extends Command
             if (is_string($output)) {
                 AtomicWrite::write($output, $result->value);
             } else {
-                $io->out($result->value);
+                RawOutput::write($io, $result->value);
             }
 
             return static::CODE_SUCCESS;

@@ -9,6 +9,7 @@ use Cake\Event\EventInterface;
 use Cake\ORM\Behavior;
 use Cake\ORM\Entity;
 use MarkupCarve\CakeCarve\Carve\RendererFactory;
+use Stringable;
 
 class CarveBehavior extends Behavior
 {
@@ -60,6 +61,10 @@ class CarveBehavior extends Behavior
                 continue;
             }
             $body = $entity->get($source);
+            // CakePHP stores these as text too, so the generated fields follow the stored form.
+            if (is_scalar($body) || $body instanceof Stringable) {
+                $body = (string)$body;
+            }
             if ($body === null || $body === '') {
                 $entity->set($target, $body);
                 if (is_array($spec) && isset($spec['toc']) && is_string($spec['toc'])) {

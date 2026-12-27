@@ -41,15 +41,30 @@ class LintCommand extends Command
             }
             $rules[$rule] = $state;
         }
+        $root = $args->getOption('include-root');
+        $reported = [];
         foreach ($paths as $path) {
             try {
-                $root = $args->getOption('include-root');
                 $options = is_string($root) ? ['includeRoot' => $root] : [];
                 if ($rules !== []) {
                     $options['rules'] = $rules;
                 }
                 foreach (RendererFactory::create()->lintFile($path, $options) as $finding) {
-                    $io->err(sprintf('%s:%d:%d: %s: %s', $finding['file'] ?? $path, $finding['line'], $finding['column'], $finding['rule'], $finding['message']));
+                    // A file that is linted itself and included by another one reports its findings once.
+                    $file = $finding['file'] ?? $path;
+                    $included = is_string($root) ? realpath($root . '/' . $file) : false;
+                    $key = serialize([
+                        realpath($file) ?: ($included ?: $file),
+                        $finding['line'],
+                        $finding['column'],
+                        $finding['rule'],
+                        $finding['message'],
+                    ]);
+                    if (isset($reported[$key])) {
+                        continue;
+                    }
+                    $reported[$key] = true;
+                    $io->err(sprintf('%s:%d:%d: %s: %s', $file, $finding['line'], $finding['column'], $finding['rule'], $finding['message']));
                     $failed = true;
                 }
             } catch (Throwable $exception) {
