@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace MarkupCarve\CakeCarve\Test;
 
+use Cake\Cache\Cache;
+use Cake\Cache\Engine\ArrayEngine;
 use Cake\Core\Configure;
 use Cake\Http\ServerRequest;
+use Closure;
 use MarkupCarve\CakeCarve\View\CarveView;
 use PHPUnit\Framework\TestCase;
 
@@ -68,6 +71,28 @@ class CarveViewTest extends TestCase
     public function testBodyIsNotReadAsLayoutSource(): void
     {
         self::assertSame("<p>a</p>\n<p>\$1 {{content}} {{other}} \\0</p>", $this->view("a\n\n{{content}}\n", "\$1 {{content}} {{other}} \\\\0\n"));
+    }
+
+    public function testBodyStaysABlockWhenTheProfileFlattensItsContainer(): void
+    {
+        self::assertSame('<p>Top</p><p>Body.</p><p>End</p>', $this->view("::: main\nTop\n{{content}}\nEnd\n:::\n", "Body.\n", ['preset' => 'comment']));
+    }
+
+    public function testCachedLayoutIsReused(): void
+    {
+        Cache::setConfig('carve_layout', ['className' => 'Array']);
+        try {
+            $pool = Cache::pool('carve_layout');
+            self::assertInstanceOf(ArrayEngine::class, $pool);
+            $entries = Closure::bind(static fn (): int => count($pool->data), null, ArrayEngine::class);
+            $options = ['cache' => ['config' => 'carve_layout']];
+            $first = $this->view("a\n\n{{content}}\n", options: $options);
+            self::assertSame(2, $entries());
+            self::assertSame($first, $this->view("a\n\n{{content}}\n", options: $options));
+            self::assertSame(2, $entries());
+        } finally {
+            Cache::drop('carve_layout');
+        }
     }
 
     public function testPresetAndForeignViewOptions(): void

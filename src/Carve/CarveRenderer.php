@@ -1051,6 +1051,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
     {
         $text = preg_replace(
             [
+                '/<!--.*?-->/s',
                 '/<(a|span)\b[^>]* ' . $markerName . '="permalink"[^>]*>.*?<\/\1>/is',
                 '/<a\b[^>]* role="doc-noteref"[^>]*>.*?<\/a>/is',
                 '/<img\b[^>]* alt="([^"]*)"[^>]*>/i',
@@ -1058,7 +1059,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                 '/<br\b[^>]*>\s*|\n/i',
                 '/<\/?[a-z][^>]*>/i',
             ],
-            ['', '', '$1', '$1$2', ' ', ''],
+            ['', '', '', '$1', '$1$2', ' ', ''],
             $html,
         ) ?? '';
 

@@ -275,6 +275,7 @@ class CarveRenderedDocumentTest extends TestCase
             'math and image' => ['= A $`x^2` ![alt "q"](x.png)', 'A x^2 alt "q"'],
             'markup characters' => ['= a < b & `<i>`', 'a < b & <i>'],
             'attribute with a bracket' => ["{title=\"a>b\"}\n= Hi", 'Hi'],
+            'raw comment' => ['= A `<!-- <b> hidden -->`{=html} B', 'A  B', ['rawHtml' => true]],
             'soft break' => ["= A long\n  title", 'A long title'],
             'permalink' => ['= Hi', 'Hi', ['extensions' => [['type' => 'heading_permalinks', 'symbol' => '#', 'show_on_hover' => true]]]],
         ];

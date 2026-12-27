@@ -49,12 +49,13 @@ class LintCommand extends Command
                 if ($rules !== []) {
                     $options['rules'] = $rules;
                 }
-                foreach (RendererFactory::create()->lintFile($path, $options) as $finding) {
+                $renderer = RendererFactory::create();
+                $includeRoot = self::includeRoot($renderer->resolveOptions($options));
+                foreach ($renderer->lintFile($path, $options) as $finding) {
                     // A file that is linted itself and included by another one reports its findings once.
                     $file = $finding['file'] ?? $path;
-                    $included = is_string($root) ? realpath($root . '/' . $file) : false;
                     $key = serialize([
-                        realpath($file) ?: ($included ?: $file),
+                        self::identity($file, $includeRoot),
                         $finding['line'],
                         $finding['column'],
                         $finding['rule'],
@@ -74,5 +75,26 @@ class LintCommand extends Command
         }
 
         return $failed ? static::CODE_ERROR : static::CODE_SUCCESS;
+    }
+
+    /**
+     * The root that include ids are relative to, or null where a custom resolver names its texts itself.
+     *
+     * @param array<string, mixed> $options
+     */
+    private static function includeRoot(array $options): ?string
+    {
+        $root = $options['includeRoot'] ?? null;
+
+        return is_string($root) && ($options['includeResolver'] ?? $options['includes'] ?? null) === null ? $root : null;
+    }
+
+    private static function identity(string $file, ?string $includeRoot): string
+    {
+        if (str_starts_with($file, '/')) {
+            return realpath($file) ?: $file;
+        }
+
+        return $includeRoot === null ? $file : (realpath($includeRoot . '/' . $file) ?: $file);
     }
 }

@@ -8,6 +8,7 @@ use Cake\Command\Command;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOutput;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
+use Cake\Core\Configure;
 use Cake\TestSuite\TestCase;
 use MarkupCarve\CakeCarve\Command\ConvertCommand;
 use MarkupCarve\CakeCarve\Command\FormatCommand;
@@ -136,6 +137,43 @@ class CarveCommandTest extends TestCase
         $html = $this->root . '/input.html';
         file_put_contents($html, '<pre><code>&lt;info&gt;Hello&lt;/info&gt;</code></pre>');
         self::assertSame("```\n<info>Hello</info>\n```\n", $this->stdout(new ConvertCommand(), ['--from', 'html', $html]));
+    }
+
+    public function testRawOutputKeepsTheCallersMode(): void
+    {
+        $output = new ConsoleOutput($this->root . '/stdout');
+        $output->setOutputAs(ConsoleOutput::PLAIN);
+        $source = $this->root . '/input.crv';
+        file_put_contents($source, 'a');
+        (new RenderCommand())->run([$source], new ConsoleIo($output, $output));
+        self::assertSame(ConsoleOutput::PLAIN, $output->getOutputAs());
+    }
+
+    public function testLintUsesTheConfiguredIncludeRootForFileIdentity(): void
+    {
+        file_put_contents($this->root . '/main.crv', "{{ part.crv }}\n");
+        file_put_contents($this->root . '/part.crv', "**Hello**\n");
+        Configure::write('Carve.includeRoot', $this->root);
+        try {
+            $this->exec('carve lint ' . $this->root);
+            self::assertCount(1, $this->_err?->messages() ?? []);
+        } finally {
+            Configure::delete('Carve');
+        }
+    }
+
+    public function testLintKeepsEqualFindingsOfDifferentFiles(): void
+    {
+        file_put_contents($this->root . '/main.crv', "{{ composer.crv }}\n");
+        Configure::write('Carve.includeResolver', static fn (array $request): array => ['id' => 'README.md', 'text' => "**Hello**\n"]);
+        $other = $this->root . '/other.crv';
+        file_put_contents($other, "**Hello**\n");
+        try {
+            $this->exec('carve lint ' . $this->root);
+            self::assertCount(2, $this->_err?->messages() ?? []);
+        } finally {
+            Configure::delete('Carve');
+        }
     }
 
     public function testConvertRejectsADirectory(): void

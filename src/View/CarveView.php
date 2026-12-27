@@ -51,7 +51,8 @@ class CarveView extends View
         }
         $renderer = RendererFactory::create(array_diff_key($this->getConfig(), array_flip(self::FOREIGN_OPTIONS)));
         $isLayout = $this->_currentType === static::TYPE_LAYOUT;
-        $slot = 'carvecontent' . bin2hex(random_bytes(8));
+        // Derived from the layout, which cannot hold its own hash, so a cached layout keeps its key.
+        $slot = 'carvecontent' . substr(hash('sha256', $source), 0, 16);
         $slots = 0;
         if ($isLayout) {
             // The body stands in as a paragraph of its own, so the layout is read as one document.
@@ -74,7 +75,15 @@ class CarveView extends View
             if ($slots === 0) {
                 return $html . $content;
             }
-            $html = preg_replace('/<p(?: [^>]*)?>' . $slot . '<\/p>/', $slot, $html) ?? $html;
+            // A profile that flattens a container joins its paragraphs, so the text around the body is split again.
+            $html = preg_replace_callback('/(<p(?: [^>]*)?>)(.*?)<\/p>/s', static function (array $match) use ($slot): string {
+                if (!str_contains($match[2], $slot)) {
+                    return $match[0];
+                }
+                $parts = array_map(static fn (string $part): string => trim($part) === '' ? '' : $match[1] . trim($part) . '</p>', explode($slot, $match[2]));
+
+                return implode($slot, $parts);
+            }, $html) ?? $html;
 
             return str_replace($slot, $content, $html);
         }
