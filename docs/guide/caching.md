@@ -19,4 +19,4 @@ The cache key includes the source, effective options, and Carve adapter version.
 
 Extension definitions, output writer instances, and resolver callbacks can carry state the cache cannot identify. These renders skip caching by default. A custom include resolver with a stable `IncludeCacheKeyProvider` key can identify its content, but the adapter still avoids caching when an option contains an object.
 
-A file rendered with `includeRoot` uses the hash of each resolved included file in its cache key. An unresolved include or a custom resolver without a stable cache identity skips file caching.
+A file rendered with `includeRoot` uses the hash of each resolved included file in its cache key. An unresolved include or a custom resolver without a stable cache identity skips file caching, also when `includeRoot` is set.

@@ -32,7 +32,7 @@ $this->addBehavior('MarkupCarve/CakeCarve.Carve', [
 ]);
 ```
 
-If `body` is `Hello, *CakePHP*.`, saving sets `body_html` to `<p>Hello, <strong>CakePHP</strong>.</p>`. The behavior rerenders when the source changes, the HTML is empty, or a generated field was changed directly. It overwrites a direct edit to a generated field from the source. Clearing the source clears HTML and text; an optional TOC field becomes an empty array. If the source was not loaded, a directly changed generated field is unset instead of saved.
+If `body` is `Hello, *CakePHP*.`, saving sets `body_html` to `<p>Hello, <strong>CakePHP</strong>.</p>`. The behavior rerenders when the source changes, the HTML is empty, or a generated field was changed directly. It overwrites a direct edit to a generated field from the source. A number or boolean in the source is rendered as the text CakePHP stores for it. Clearing the source clears HTML and text; an optional TOC field becomes an empty array. If the source was not loaded, a directly changed generated field is unset instead of saved.
 
 ## Configure a field
 

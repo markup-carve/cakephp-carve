@@ -38,6 +38,7 @@
         "league/commonmark": "Required for Markdown and GFM import (carve convert --from markdown|gfm)",
         "php-collective/djot": "Required for Djot import (carve convert --from djot)",
         "symfony/yaml": "Parses YAML frontmatter for RenderedCarve::meta() and CarveView",
+        "ext-dom": "Required for every import (carve convert)",
         "ext-yaml": "Alternative YAML frontmatter parser"
     },
     "minimum-stability": "stable",

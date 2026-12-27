@@ -41,15 +41,31 @@ class LintCommand extends Command
             }
             $rules[$rule] = $state;
         }
+        $root = $args->getOption('include-root');
+        $reported = [];
         foreach ($paths as $path) {
             try {
-                $root = $args->getOption('include-root');
                 $options = is_string($root) ? ['includeRoot' => $root] : [];
                 if ($rules !== []) {
                     $options['rules'] = $rules;
                 }
-                foreach (RendererFactory::create()->lintFile($path, $options) as $finding) {
-                    $io->err(sprintf('%s:%d:%d: %s: %s', $finding['file'] ?? $path, $finding['line'], $finding['column'], $finding['rule'], $finding['message']));
+                $renderer = RendererFactory::create();
+                $includeRoot = self::includeRoot($renderer->resolveOptions($options));
+                foreach ($renderer->lintFile($path, $options) as $finding) {
+                    // A file that is linted itself and included by another one reports its findings once.
+                    $file = $finding['file'] ?? $path;
+                    $key = serialize([
+                        self::identity($file, $includeRoot),
+                        $finding['line'],
+                        $finding['column'],
+                        $finding['rule'],
+                        $finding['message'],
+                    ]);
+                    if (isset($reported[$key])) {
+                        continue;
+                    }
+                    $reported[$key] = true;
+                    $io->err(sprintf('%s:%d:%d: %s: %s', $file, $finding['line'], $finding['column'], $finding['rule'], $finding['message']));
                     $failed = true;
                 }
             } catch (Throwable $exception) {
@@ -59,5 +75,26 @@ class LintCommand extends Command
         }
 
         return $failed ? static::CODE_ERROR : static::CODE_SUCCESS;
+    }
+
+    /**
+     * The root that include ids are relative to, or null where a custom resolver names its texts itself.
+     *
+     * @param array<string, mixed> $options
+     */
+    private static function includeRoot(array $options): ?string
+    {
+        $root = $options['includeRoot'] ?? null;
+
+        return is_string($root) && ($options['includeResolver'] ?? $options['includes'] ?? null) === null ? $root : null;
+    }
+
+    private static function identity(string $file, ?string $includeRoot): string
+    {
+        if (str_starts_with($file, '/')) {
+            return realpath($file) ?: $file;
+        }
+
+        return $includeRoot === null ? $file : (realpath($includeRoot . '/' . $file) ?: $file);
     }
 }

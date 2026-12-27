@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+namespace MarkupCarve\CakeCarve\Test;
+
+use Cake\Cache\Cache;
+use Cake\Cache\Engine\ArrayEngine;
+use Cake\Core\Configure;
+use Cake\Http\ServerRequest;
+use Closure;
+use MarkupCarve\CakeCarve\View\CarveView;
+use PHPUnit\Framework\TestCase;
+use Stringable;
+
+class CarveViewTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->root = sys_get_temp_dir() . '/cake-carve-view-' . bin2hex(random_bytes(5)) . '/';
+        mkdir($this->root . 'layout', 0777, true);
+        Configure::write('App.paths.templates', [$this->root]);
+    }
+
+    protected function tearDown(): void
+    {
+        unlink($this->root . 'page.crv');
+        unlink($this->root . 'layout/site.crv');
+        rmdir($this->root . 'layout');
+        rmdir($this->root);
+        Configure::delete('App.paths');
+        parent::tearDown();
+    }
+
+    /**
+     * @param string $layout
+     * @param string $body
+     * @param array<string, mixed> $options
+     * @param \Stringable|string $name
+     */
+    private function view(string $layout, string $body = "Body.\n", array $options = [], Stringable|string $name = 'Ada'): string
+    {
+        file_put_contents($this->root . 'page.crv', $body);
+        file_put_contents($this->root . 'layout/site.crv', $layout);
+        $view = new CarveView(new ServerRequest(), null, null, $options + ['templatePath' => '', 'template' => 'page', 'layout' => 'site']);
+        $view->set('name', $name);
+
+        return $view->render();
+    }
+
+    public function testLayoutIsOneDocument(): void
+    {
+        self::assertSame(
+            "<p><a href=\"/home\">Home</a></p>\n<p>Body.</p>",
+            $this->view("[Home][h]\n\n{{content}}\n\n[h]: /home\n"),
+        );
+        $html = $this->view("Top[^a]\n\n{{content}}\n\n[^a]: Footer note.\n");
+        self::assertStringContainsString('role="doc-noteref"', $html);
+        self::assertGreaterThan(strpos($html, 'Body.'), strpos($html, 'Footer note.'));
+    }
+
+    public function testBodyStaysABlockOfItsOwn(): void
+    {
+        self::assertSame("<p>Hi Ada</p>\n<p>Body.</p>\n<p>end</p>", $this->view("Hi {{name}} {{content}} end\n"));
+        self::assertSame("<p>a</p>\n<p>Body.</p>\n<p>Body.</p>", $this->view("a\n{{content}}\n{{content}}\n"));
+        self::assertSame('<p>a</p><p>Body.</p>', $this->view("a\n"));
+        self::assertSame("<div class=\"main\">\n  <p>Body.</p>\n</div>", $this->view("::: main\n{{content}}\n:::\n"));
+    }
+
+    public function testBodyIsNotReadAsLayoutSource(): void
+    {
+        self::assertSame("<p>a</p>\n<p>\$1 {{content}} {{other}} \\0</p>", $this->view("a\n\n{{content}}\n", "\$1 {{content}} {{other}} \\\\0\n"));
+    }
+
+    public function testBodyStaysABlockWhenTheProfileFlattensItsContainer(): void
+    {
+        self::assertSame('<p>Top</p><p>Body.</p><p>End</p>', $this->view("::: main\nTop\n{{content}}\nEnd\n:::\n", "Body.\n", ['preset' => 'comment']));
+    }
+
+    public function testMarkerInAViewVariableIsNotTheBody(): void
+    {
+        $layout = "Hi {{name}}\n\n{{content}}\n";
+        $marker = 'carvecontent' . substr(hash('sha256', '0' . $layout), 0, 16);
+        self::assertSame('<p>Hi ' . $marker . "</p>\n<p>Body.</p>", $this->view($layout, name: $marker));
+    }
+
+    public function testRawHtmlAroundTheBodyIsKept(): void
+    {
+        $layout = "```=html\n<!-- <p> -->\n```\n\n{{content}}\n";
+        self::assertSame("<!-- <p> -->\n<p>Body.</p>", $this->view($layout, options: ['rawHtml' => true]));
+    }
+
+    public function testLongParagraphBeforeTheBody(): void
+    {
+        $long = str_repeat('a', 40000);
+        self::assertSame('<p>' . $long . "</p>\n<p>Body.</p>", $this->view($long . "\n\n{{content}}\n"));
+        self::assertSame(
+            '<p>' . $long . '</p><p>Body.</p><p>End</p>',
+            $this->view("::: main\n" . $long . "\n{{content}}\nEnd\n:::\n", options: ['profile' => 'comment']),
+        );
+    }
+
+    public function testViewVariableIsReadOnce(): void
+    {
+        $layout = "{{name}}\n\n{{content}}\n";
+        $marker = 'carvecontent' . substr(hash('sha256', '0' . $layout), 0, 16);
+        $name = new class ($marker) implements Stringable {
+            public function __construct(private string $value)
+            {
+            }
+
+            public function __toString(): string
+            {
+                $value = $this->value;
+                $this->value = 'second';
+
+                return $value;
+            }
+        };
+        self::assertSame('<p>' . $marker . "</p>\n<p>Body.</p>", $this->view($layout, name: $name));
+    }
+
+    public function testCachedLayoutIsReused(): void
+    {
+        Cache::setConfig('carve_layout', ['className' => 'Array']);
+        try {
+            $pool = Cache::pool('carve_layout');
+            self::assertInstanceOf(ArrayEngine::class, $pool);
+            $entries = Closure::bind(static fn (): int => count($pool->data), null, ArrayEngine::class);
+            $options = ['cache' => ['config' => 'carve_layout']];
+            $first = $this->view("a\n\n{{content}}\n", options: $options);
+            self::assertSame(2, $entries());
+            self::assertSame($first, $this->view("a\n\n{{content}}\n", options: $options));
+            self::assertSame(2, $entries());
+        } finally {
+            Cache::drop('carve_layout');
+        }
+    }
+
+    public function testPresetAndForeignViewOptions(): void
+    {
+        self::assertSame(
+            "<p># A</p>\n<p># B</p>",
+            $this->view("= A\n\n{{content}}\n", "= B\n", ['preset' => 'comment', 'serialize' => ['x']]),
+        );
+    }
+}

@@ -43,4 +43,4 @@ Put the `Carve` key in `config/app_local.php` or `config/app.php`:
 ],
 ```
 
-See [configuration](configuration.md) for every key. JSON frontmatter works without another package. For YAML frontmatter metadata, add `symfony/yaml` with `composer require symfony/yaml`, or enable PHP's `yaml` extension.
+See [configuration](configuration.md) for every key. Importing HTML, Markdown, or Djot needs PHP's `dom` extension. JSON frontmatter works without another package. For YAML frontmatter metadata, add `symfony/yaml` with `composer require symfony/yaml`, or enable PHP's `yaml` extension.

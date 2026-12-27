@@ -112,7 +112,7 @@ class CarveHelper extends Helper
     private function renderer(): CarveRendererInterface
     {
         if ($this->renderer === null) {
-            $this->renderer = RendererFactory::create($this->getConfig());
+            $this->renderer = RendererFactory::create(array_diff_key($this->getConfig(), ['enabled' => true]));
         }
 
         return $this->renderer;
