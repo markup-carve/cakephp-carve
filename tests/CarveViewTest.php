@@ -11,6 +11,7 @@ use Cake\Http\ServerRequest;
 use Closure;
 use MarkupCarve\CakeCarve\View\CarveView;
 use PHPUnit\Framework\TestCase;
+use Stringable;
 
 class CarveViewTest extends TestCase
 {
@@ -38,9 +39,9 @@ class CarveViewTest extends TestCase
      * @param string $layout
      * @param string $body
      * @param array<string, mixed> $options
-     * @param string $name
+     * @param \Stringable|string $name
      */
-    private function view(string $layout, string $body = "Body.\n", array $options = [], string $name = 'Ada'): string
+    private function view(string $layout, string $body = "Body.\n", array $options = [], Stringable|string $name = 'Ada'): string
     {
         file_put_contents($this->root . 'page.crv', $body);
         file_put_contents($this->root . 'layout/site.crv', $layout);
@@ -90,6 +91,36 @@ class CarveViewTest extends TestCase
     {
         $layout = "```=html\n<!-- <p> -->\n```\n\n{{content}}\n";
         self::assertSame("<!-- <p> -->\n<p>Body.</p>", $this->view($layout, options: ['rawHtml' => true]));
+    }
+
+    public function testLongParagraphBeforeTheBody(): void
+    {
+        $long = str_repeat('a', 40000);
+        self::assertSame('<p>' . $long . "</p>\n<p>Body.</p>", $this->view($long . "\n\n{{content}}\n"));
+        self::assertSame(
+            '<p>' . $long . '</p><p>Body.</p><p>End</p>',
+            $this->view("::: main\n" . $long . "\n{{content}}\nEnd\n:::\n", options: ['profile' => 'comment']),
+        );
+    }
+
+    public function testViewVariableIsReadOnce(): void
+    {
+        $layout = "{{name}}\n\n{{content}}\n";
+        $marker = 'carvecontent' . substr(hash('sha256', '0' . $layout), 0, 16);
+        $name = new class ($marker) implements Stringable {
+            public function __construct(private string $value)
+            {
+            }
+
+            public function __toString(): string
+            {
+                $value = $this->value;
+                $this->value = 'second';
+
+                return $value;
+            }
+        };
+        self::assertSame('<p>' . $marker . "</p>\n<p>Body.</p>", $this->view($layout, name: $name));
     }
 
     public function testCachedLayoutIsReused(): void

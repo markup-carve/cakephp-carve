@@ -71,11 +71,12 @@ class CarveView extends View
     {
         $content = $this->fetch('content');
         $try = 0;
+        $values = [];
         do {
             // Not random, so a cached layout keeps its key; a view variable that holds the marker gets another one.
             $slot = 'carvecontent' . substr(hash('sha256', $try++ . $layout), 0, 16);
             $source = preg_replace('/(^[ \t]+)?\{\{content\}\}/m', "\n\n\$1" . $slot . "\n\n", $layout, -1, $slots) ?? $layout;
-            $source = self::interpolate($source, $dataForView);
+            $source = self::interpolate($source, $dataForView, $values);
         } while (substr_count($source, $slot) > $slots);
         $html = $renderer->toHtml($source);
         if ($slots === 0) {
@@ -83,8 +84,8 @@ class CarveView extends View
         }
         // A profile that flattens a container joins its paragraphs, so the text around the body is split again. The
         // tags and the comment end a paragraph cannot hold keep a `<p>` in raw HTML from matching.
-        $inline = '(?:(?!-->|<\/?(?:p|div|section|h[1-6]|ul|ol|li|dl|dt|dd|table|t[rdh]|blockquote|figure|pre|script|style)\b).)*';
-        $html = preg_replace_callback('/(<p(?: [^>]*)?>)(' . $inline . '?' . $slot . $inline . ')<\/p>/s', static function (array $match) use ($slot): string {
+        $inline = '(?:(?!' . $slot . '|-->|<\/?(?:p|div|section|h[1-6]|ul|ol|li|dl|dt|dd|table|t[rdh]|blockquote|figure|pre|script|style)\b).)*+';
+        $html = preg_replace_callback('/(<p(?: [^>]*)?>)((?:' . $inline . $slot . ')++' . $inline . ')<\/p>/s', static function (array $match) use ($slot): string {
             $parts = array_map(static fn (string $part): string => trim($part) === '' ? '' : $match[1] . trim($part) . '</p>', explode($slot, $match[2]));
 
             return implode($slot, $parts);
@@ -96,10 +97,14 @@ class CarveView extends View
     /**
      * @param string $source
      * @param array<string, mixed> $dataForView
+     * @param array<string, string> $values The values already read, so a second pass gives the same ones.
      */
-    private static function interpolate(string $source, array $dataForView): string
+    private static function interpolate(string $source, array $dataForView, array &$values = []): string
     {
-        return preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView): string {
+        return preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_.]*)\}\}/', static function (array $match) use ($dataForView, &$values): string {
+            if (isset($values[$match[1]])) {
+                return $values[$match[1]];
+            }
             $value = $dataForView;
             foreach (explode('.', $match[1]) as $part) {
                 if (!is_array($value) || !array_key_exists($part, $value)) {
@@ -108,7 +113,7 @@ class CarveView extends View
                 $value = $value[$part];
             }
 
-            return is_scalar($value) || $value instanceof Stringable ? (string)$value : $match[0];
+            return $values[$match[1]] = is_scalar($value) || $value instanceof Stringable ? (string)$value : $match[0];
         }, $source) ?? $source;
     }
 }
