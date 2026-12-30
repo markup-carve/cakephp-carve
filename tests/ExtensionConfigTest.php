@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MarkupCarve\CakeCarve\Test;
 
 use BackedEnum;
+use Composer\InstalledVersions;
 use InvalidArgumentException;
 use MarkupCarve\CakeCarve\Carve\CarveRenderer;
 use MarkupCarve\CakeCarve\Carve\ExtensionFactory;
@@ -189,6 +190,16 @@ final class ExtensionConfigTest extends TestCase
         $stringRenderer = new CarveRenderer(['cache' => ['config' => 'default'], 'profile' => 'comment']);
         self::assertIsString($enumKey);
         self::assertSame($enumKey, $key->invoke($stringRenderer, 'string', 'hello', $stringRenderer->resolveOptions()));
+    }
+
+    public function testRenderCacheKeyReadsEngineAndPluginVersion(): void
+    {
+        $versions = (new ReflectionMethod(CarveRenderer::class, 'installedVersions'))->invoke(null);
+        $packages = ['markup-carve/carve-php', 'markup-carve/cakephp-carve'];
+        self::assertSame(array_map(static fn (string $package): array => [
+            InstalledVersions::getVersion($package),
+            InstalledVersions::getReference($package),
+        ], $packages), $versions);
     }
 
     public function testExtensionOptionRejectsWrongTypeWithKey(): void
