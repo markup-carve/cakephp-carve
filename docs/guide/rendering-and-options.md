@@ -60,7 +60,7 @@ $result = $renderer->renderFile(ROOT . '/content/article.crv', [
 ]);
 ```
 
-`includeRoot` must contain the entry file. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. Each include is resolved once per render. `lintFile()` uses the same resolver configuration and gives a finding in included text the resolver's `id` as `file`, with the line and column in that text.
+`includeRoot` must contain the entry file. A document reads at most 1,000 includes; later ones stay unexpanded and a warning reports `include-budget`. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. Each include is resolved once per render. `lintFile()` uses the same resolver configuration and gives a finding in included text the resolver's `id` as `file`, with the line and column in that text.
 
 ## Formatting, linting, and import
 
