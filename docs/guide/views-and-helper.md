@@ -22,13 +22,11 @@ The helper trims output. With `debug` enabled, `convert()` appends a timing HTML
 | --- | --- | --- |
 | `render` | `$this->Carve->render('# Hello')` | `RenderedCarve` with HTML, TOC, and metadata. |
 | `file` | `$this->Carve->file(ROOT . '/content/page.crv')` | HTML from a file. |
-| `text` | `$this->Carve->text('Hello, *CakePHP*.')` | Plain text through a registered 0.2 writer. |
-| `markdown` | `$this->Carve->markdown('Hello, *CakePHP*.')` | Markdown through a registered 0.2 writer. |
+| `text` | `$this->Carve->text('Hello, *CakePHP*.')` | Plain text. |
+| `markdown` | `$this->Carve->markdown('Hello, *CakePHP*.')` | Markdown. |
 | `toc` | `$this->Carve->toc('# Hello')` | Heading records. |
 | `lint` | `$this->Carve->lint('Hello')` | Lint findings. |
 | `format` | `$this->Carve->format("Hello\n")` | Formatted Carve source. |
-
-Text and Markdown writer calls report an availability error until the engine or application registers those targets.
 
 ## Use a `.crv` template
 

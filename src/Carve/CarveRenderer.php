@@ -1182,9 +1182,22 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         }
 
         return $prefix . hash('sha256', serialize([
-            Carve::class, InstalledVersions::getReference('markup-carve/carve-php'),
+            Carve::class, self::installedReferences(),
             $kind, $source, $cache['version'] ?? null, $keyOptions,
         ]));
+    }
+
+    /**
+     * The installed commits of the engine and of this plugin: an update of either one can change the cached result.
+     *
+     * @return array<string|null>
+     */
+    private static function installedReferences(): array
+    {
+        return array_map(
+            static fn (string $package): ?string => InstalledVersions::isInstalled($package) ? InstalledVersions::getReference($package) : null,
+            ['markup-carve/carve-php', 'markup-carve/cakephp-carve'],
+        );
     }
 
     private static function containsObject(mixed $value): bool
