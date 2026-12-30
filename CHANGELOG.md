@@ -9,6 +9,8 @@
 - Unknown keys in the `Carve` config or the renderer's constructor throw `InvalidArgumentException`, as the configuration guide already said. Remove leftover 0.1 keys and typos (#41).
 - With `strictLosses` on, a render with a loss throws `CarveRenderError`. It used to return empty HTML (#41).
 - In a `.crv` layout with a heading above `{{content}}`, the body sits inside that heading's `<section>`. Check CSS that expects it next to the section (#41).
+- A document reads at most 1,000 includes; carve-php 0.2.4 leaves later ones unexpanded and reports `include-budget`. Split larger documents (#44).
+- Djot import needs `php-collective/djot` 0.1.37. Composer refuses later versions (#44).
 
 ### Fixes
 
@@ -28,6 +30,7 @@
 
 ### Improvements
 
+- Require carve-php 0.2.4. Its `table_chart` extension draws charts from tables (#44).
 - Positions of lint findings and warnings no longer take quadratic time on long sources (#41).
 - `ext-dom` is listed as a suggested extension; every import needs it (#41).
 - The guides and the example config name the output writer an application can replace: the target `text` (#43).
