@@ -22,7 +22,7 @@ return [
         'includeResolver' => null, // Carve IncludeResolver or callable.
         'extensions' => [], // Carve ExtensionDefinition or ExtensionProvider.
         'renderers' => [], // Extension name => 'standard', a closure, a NodeRenderer or a StandardRenderer.
-        'writers' => [], // Carve OutputWriter instances for text, markdown and ansi.
+        'writers' => [], // Carve OutputWriter instances; one with the target 'text' replaces the text output.
         'presets' => [
             'default' => [],
             'comment' => ['profile' => \MarkupCarve\Carve\Option\RenderProfile::Comment],

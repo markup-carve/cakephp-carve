@@ -87,7 +87,7 @@ $findings = $renderer->lintFile(ROOT . '/content/article.crv', ['rules' => ['hea
 
 ## Output writers
 
-The `toText()`, `toMarkdown()`, `toAnsi()`, helper, behavior, and CLI methods remain available. They select a writer from `Carve::writers()` plus any instances in `writers`. The engine registers the text, Markdown, and ANSI writers. Applications can register additional writers.
+The `toText()`, `toMarkdown()`, `toAnsi()`, helper, behavior, and CLI methods remain available. They select a writer from `Carve::writers()` plus any instances in `writers`. The engine registers the text, Markdown, and ANSI writers. An application can register its own writer for the target `text`, which replaces the text output. carve-php reserves the targets `markdown`, `plain`, and `ansi` for its own writers.
 
 ```php
 $renderer = new CarveRenderer(['writers' => [$yourTextWriter]]);
