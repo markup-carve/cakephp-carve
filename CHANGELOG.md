@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-30
+
+### Breaking
+
+- Unknown keys in the `Carve` config or the renderer's constructor throw `InvalidArgumentException`, as the configuration guide already said. Remove leftover 0.1 keys and typos (#41).
+- With `strictLosses` on, a render with a loss throws `CarveRenderError`. It used to return empty HTML (#41).
+- In a `.crv` layout with a heading above `{{content}}`, the body sits inside that heading's `<section>`. Check CSS that expects it next to the section (#41).
+
+### Fixes
+
+- Validation rejects a profile violation that comes after 100 other losses, and `suppressedWarnings()` counts what `warnings()` leaves out (#41).
+- Length limits count URLs, symbols, mentions, tags, math and typography (#41).
+- Text, Markdown and ANSI output apply the profile, `headingIds` and the exporters of extensions. Markdown also applies the heading shift and `social` (#41).
+- Includes are resolved once per render, so the HTML and `dependencies()` describe the same content. A file that includes itself is refused at once (#41).
+- With `includeRoot` set, a custom include resolver no longer gets stale cached output (#41).
+- An update of the plugin alone no longer serves HTML that the previous version cached (#43).
+- `toc()` lists only the headings in the HTML, with their visible text (#41).
+- A configured `preset` applies when a call selects none (#41).
+- HTML with `roundtrip` keeps snippet references (#41).
+- `lintFile()` gives the right positions in text from a custom resolver, and a render warning about included text points at its include (#41).
+- Commands write tags such as `<info>` in a document to stdout unchanged. `convert` refuses a directory, and `lint` reports a finding in an included file once (#41).
+- Saving a number or boolean in a source field updates the generated fields (#41).
+- A `.crv` layout is read as one document, so link definitions and footnotes work across `{{content}}` (#41).
+
+### Improvements
+
+- Positions of lint findings and warnings no longer take quadratic time on long sources (#41).
+- `ext-dom` is listed as a suggested extension; every import needs it (#41).
+- The guides and the example config name the output writer an application can replace: the target `text` (#43).
+- The Composer package no longer contains the docs build script (#43).
+
 ## [0.2.2] - 2026-12-19
 
 ### Fixes
