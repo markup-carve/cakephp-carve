@@ -16,6 +16,7 @@ use function Cake\Core\h;
  *
  * @property \Cake\View\Helper\FormHelper $Form
  * @property \Cake\View\Helper\HtmlHelper $Html
+ * @property \Cake\View\Helper\UrlHelper $Url
  */
 class CarveEditorHelper extends Helper
 {
@@ -23,6 +24,10 @@ class CarveEditorHelper extends Helper
      * - `toolbar`: button names in order, `|` between groups; null for the full toolbar.
      * - `labels`: editor texts by key, for translation.
      * - `mode`: `visual` or `source`, the view the field opens in.
+     * - `slashMenu`: whether `/` in an empty paragraph offers blocks.
+     * - `count`: whether the field shows its words and characters.
+     * - `draft`: true or a name to keep unsaved text in the browser.
+     * - `uploadUrl`, `mentionUrl`, `tagUrl`: URLs, as for `UrlHelper::build()`, of the application's own actions.
      * - `assets`: false when the application loads the script and the stylesheet itself.
      *
      * @var array<string, mixed>
@@ -31,13 +36,19 @@ class CarveEditorHelper extends Helper
         'toolbar' => null,
         'labels' => [],
         'mode' => 'visual',
+        'slashMenu' => true,
+        'count' => false,
+        'draft' => false,
+        'uploadUrl' => null,
+        'mentionUrl' => null,
+        'tagUrl' => null,
         'assets' => true,
     ];
 
     /**
      * @var array<int|string, array<string, mixed>|string>
      */
-    protected array $helpers = ['Form', 'Html'];
+    protected array $helpers = ['Form', 'Html', 'Url'];
 
     /**
      * A `FormHelper::control()` textarea with the editor.
@@ -55,7 +66,7 @@ class CarveEditorHelper extends Helper
             $this->assets();
         }
 
-        $json = $this->editorOptions($config);
+        $json = $this->editorOptions($config, $fieldName);
 
         return $this->Form->control($fieldName, $options + [
             'type' => 'textarea',
@@ -75,15 +86,24 @@ class CarveEditorHelper extends Helper
 
     /**
      * @param array<string, mixed> $config
+     * @param string $fieldName
      */
-    private function editorOptions(array $config): string
+    private function editorOptions(array $config, string $fieldName): string
     {
+        $draft = $config['draft'];
         $options = [
             'toolbar' => $config['toolbar'],
             'labels' => $config['labels'] ?: null,
             'mode' => $config['mode'],
             'urlPolicy' => $this->urlPolicy(),
+            'slashMenu' => $config['slashMenu'] ? null : false,
+            'count' => $config['count'] ? true : null,
+            'draft' => $draft === true ? $this->getView()->getRequest()->getRequestTarget() . '#' . $fieldName : ($draft ?: null),
         ];
+        foreach (['uploadUrl', 'mentionUrl', 'tagUrl'] as $name) {
+            $url = $config[$name];
+            $options[$name] = is_array($url) || is_string($url) ? $this->Url->build($url, ['escape' => false]) : null;
+        }
 
         return json_encode(
             array_filter($options, static fn (mixed $value): bool => $value !== null),

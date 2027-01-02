@@ -113,4 +113,28 @@ class CarveEditorHelperTest extends TestCase
     {
         self::assertSame(['mode' => 'visual'], $this->options(['escape' => false, 'label' => '<b>Body</b>']));
     }
+
+    public function testUrlsOfTheApplicationAreBuilt(): void
+    {
+        $options = $this->options([], ['uploadUrl' => '/images/upload?kind=a&b=1', 'mentionUrl' => '/users/suggest']);
+        self::assertSame('/images/upload?kind=a&b=1', $options['uploadUrl']);
+        self::assertSame('/users/suggest', $options['mentionUrl']);
+        self::assertArrayNotHasKey('tagUrl', $options);
+    }
+
+    public function testDraftIsNamedAfterThePageAndTheField(): void
+    {
+        self::assertSame('/#body', $this->options([], ['draft' => true])['draft']);
+        self::assertSame('article-7', $this->options([], ['draft' => 'article-7'])['draft']);
+        self::assertArrayNotHasKey('draft', $this->options());
+    }
+
+    public function testSlashMenuAndCount(): void
+    {
+        self::assertSame(['mode' => 'visual'], $this->options());
+        self::assertSame(
+            ['mode' => 'visual', 'slashMenu' => false, 'count' => true],
+            $this->options([], ['slashMenu' => false, 'count' => true]),
+        );
+    }
 }
