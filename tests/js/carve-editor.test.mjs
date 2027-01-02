@@ -221,3 +221,63 @@ test('a canceled reset keeps the edit', async () => {
   control.flush();
   assert.equal(textarea.value, '*Text.*\n');
 });
+
+test('an empty structure is not an empty field', () => {
+  const textarea = field('');
+  const control = mount(textarea);
+  control.editor.commands.insertTable({ rows: 2, cols: 2, withHeaderRow: true });
+  control.flush();
+  assert.match(textarea.value, /^\|=/);
+});
+
+test('links without an allowed or known address load and stay as they are', () => {
+  for (const source of ['[a](http://example.org)\n', '[b][unresolved]\n']) {
+    const textarea = field(source);
+    const control = mount(textarea, { urlPolicy: { allow: ['https'] } });
+    assert.equal(document.querySelector('.carve-editor-content [href^="http:"]'), null);
+    control.editor.commands.insertContentAt(control.editor.state.doc.content.size - 1, ' x');
+    control.flush();
+    assert.equal(textarea.value, source.replace('\n', ' x\n'));
+  }
+});
+
+test('a reset that cannot load does not bring back the pending edit', async () => {
+  const textarea = field('Loaded.\n');
+  const control = mount(textarea);
+  control.editor.chain().selectAll().toggleBold().run();
+  const { commands } = control.editor.commandManager;
+  Object.defineProperty(control.editor, 'commands', { configurable: true, value: { ...commands, setCarveContent: () => { throw new Error('no'); } } });
+  const { error } = console;
+  console.error = () => {};
+  textarea.form.reset();
+  await wait(200);
+  console.error = error;
+  assert.equal(textarea.value, 'Loaded.\n');
+  assert.equal(textarea.hidden, false);
+});
+
+test('the length error goes away with the text, and the application keeps its own', () => {
+  const long = () => {
+    const textarea = field('One.\n', 'maxlength="8"');
+    const control = mount(textarea);
+    control.editor.commands.insertContent('12345678');
+    control.flush();
+    assert.equal(textarea.validity.customError, true);
+    return [textarea, control];
+  };
+  let [textarea, control] = long();
+  control.setMode('source');
+  textarea.value = 'Short\n';
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(textarea.checkValidity(), true);
+
+  [textarea, control] = long();
+  control.destroy();
+  assert.equal(textarea.validity.customError, false);
+
+  [textarea, control] = long();
+  textarea.addEventListener('change', () => textarea.setCustomValidity('Mine'));
+  control.editor.commands.undo();
+  control.flush();
+  assert.equal(textarea.validationMessage, 'Mine');
+});

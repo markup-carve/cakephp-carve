@@ -20,11 +20,11 @@ let count = 0;
 
 /** Carve source for the editor's document; `losses` takes what the source could not hold. */
 function toCarve(editor, source, losses) {
-  // The writer ends an empty document with a line feed, which a required field would take for an answer.
-  if (editor.isEmpty) return '';
   const json = editor.getJSON();
   try {
-    return serializeToCarve(json, { engine, source });
+    const written = serializeToCarve(json, { engine, source });
+    // The writer ends an empty document with a line feed, which a required field would take for an answer.
+    return written === source || written.trim() ? written : '';
   } catch (error) {
     if (!(error instanceof CarveWriteError)) throw error;
     const written = writeWithDiagnostics(proseMirrorToTree(json));
@@ -91,14 +91,14 @@ export function mount(textarea, options = readOptions(textarea)) {
   let mode = null;
   let timer = null;
   let noticeTimer = null;
-  let tooLong = false;
+  let lengthError = '';
 
   const editor = new Editor({
     element: surface,
     // A trailing paragraph would be an edit nobody made.
     extensions: [CarveKit.configure({
       starterKit: { trailingNode: false },
-      link: { openOnClick: false, isAllowedUri: (url, { defaultValidate }) => allowed(url) && defaultValidate(url) },
+      link: { openOnClick: false, isAllowedUri: (url, { defaultValidate }) => allowed(url ?? '') && defaultValidate(url) },
       // An empty data URL: the browser must not request a denied image. The document keeps its address.
       image: { resolveSrc: src => allowed(src) ? src : 'data:,' },
     })],
@@ -150,9 +150,14 @@ export function mount(textarea, options = readOptions(textarea)) {
     const edited = textarea.value !== textarea.defaultValue;
     const limit = edited && textarea.maxLength >= 0 && length > textarea.maxLength ? textarea.maxLength
       : edited && length && textarea.minLength > length ? textarea.minLength : null;
-    if (limit === null && !tooLong) return;
-    tooLong = limit !== null;
-    textarea.setCustomValidity(tooLong ? `${labels.length} ${length} / ${limit}` : '');
+    setLengthError(limit === null ? '' : `${labels.length} ${length} / ${limit}`);
+  }
+
+  /** Leaves an error alone that the application set. */
+  function setLengthError(message) {
+    const foreign = textarea.validity.customError && textarea.validationMessage !== lengthError;
+    if (!foreign && (message || lengthError)) textarea.setCustomValidity(message);
+    lengthError = foreign ? '' : message;
   }
 
   function beforeSubmit() {
@@ -168,9 +173,10 @@ export function mount(textarea, options = readOptions(textarea)) {
   /** Show the textarea's text in the editor, with an undo history of its own. Throws for source the editor cannot show. */
   function reload() {
     const source = textarea.value;
-    editor.commands.setCarveContent(load(source), { emitUpdate: false });
+    // A pending edit belongs to the text that is replaced, also when loading fails.
     clearTimeout(timer);
     timer = null;
+    editor.commands.setCarveContent(load(source), { emitUpdate: false });
     loaded = source;
     current = source;
     const { doc, plugins } = editor.state;
@@ -223,6 +229,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     editor.commands.focus();
   });
   on(root, 'focusout', flush);
+  on(textarea, 'input', checkLength);
   if (textarea.form) {
     // A click on the submit button validates before `submit` fires, so the field has to be current by then.
     on(textarea.form, 'click', beforeSubmit, true);
@@ -264,6 +271,7 @@ export function mount(textarea, options = readOptions(textarea)) {
       clearTimeout(noticeTimer);
       abort.abort();
       locks.disconnect();
+      setLengthError('');
       editor.destroy();
       root.replaceWith(textarea);
       textarea.hidden = false;
