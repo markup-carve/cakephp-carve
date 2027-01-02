@@ -41,8 +41,8 @@ final class LayoutIds
         [$bodyIds, $bodyGroups] = self::names($body);
         $marked = [];
         [$rawIds, $rawGroups, $ownIds, $ownGroups] = self::names($html, $marker, $marked);
-        $ids = new self($ownIds, $rawIds, $bodyIds, $idPrefix, self::freePrefix($ownIds + $rawIds + $bodyIds));
-        $groups = new self($ownGroups, $rawGroups, $bodyGroups, $idPrefix, self::freePrefix($ownGroups + $rawGroups + $bodyGroups));
+        $ids = new self($ownIds, $rawIds, $bodyIds, $idPrefix, self::freePrefix(array_intersect_key($ownIds, $bodyIds), $ownIds + $rawIds + $bodyIds));
+        $groups = new self($ownGroups, $rawGroups, $bodyGroups, $idPrefix, self::freePrefix(array_intersect_key($ownGroups, $bodyGroups), $ownGroups + $rawGroups + $bodyGroups));
 
         $result = '';
         $at = 0;
@@ -74,7 +74,7 @@ final class LayoutIds
     private function fragment(string $value): string
     {
         $literal = HtmlAttributes::decode($value);
-        foreach ([$literal, rawurldecode($literal)] as $id) {
+        foreach ([self::serialized($literal), rawurldecode($literal)] as $id) {
             if (isset($this->own[$id])) {
                 return (isset($this->body[$id]) ? $this->rename : '') . $value;
             }
@@ -85,7 +85,15 @@ final class LayoutIds
         // An id read from the contents of the body has the configured prefix already.
         $rest = substr($literal, strlen($this->idPrefix));
 
-        return isset($this->body[$rest]) || isset($this->body[rawurldecode($rest)]) ? substr($value, strlen($this->idPrefix)) : $value;
+        return isset($this->body[self::serialized($rest)]) || isset($this->body[rawurldecode($rest)]) ? substr($value, strlen($this->idPrefix)) : $value;
+    }
+
+    /**
+     * The fragment as a browser writes it into the URL before it looks for an id.
+     */
+    private static function serialized(string $fragment): string
+    {
+        return (string)preg_replace_callback('/[^!#-;=?-_a-~]/', static fn (array $match): string => rawurlencode($match[0]), $fragment);
     }
 
     /**
@@ -129,17 +137,22 @@ final class LayoutIds
     }
 
     /**
-     * A prefix that no id in use starts with.
+     * A prefix that makes no id in use out of a repeated one, or out of an encoded link to it.
      *
+     * @param array<array-key, true> $repeated
      * @param array<array-key, true> $used
      */
-    private static function freePrefix(array $used): string
+    private static function freePrefix(array $repeated, array $used): string
     {
         $taken = [];
         foreach (array_keys($used) as $id) {
-            if (preg_match('/^layout-(?:([1-9]\d*)-)?/', (string)$id, $match) === 1) {
-                $taken[1] = true;
-                $taken[$match[1] ?? 1] = true;
+            if (preg_match('/^layout-((?:([2-9]|[1-9]\d+)-)?(.*))/s', (string)$id, $match) !== 1) {
+                continue;
+            }
+            foreach ([1 => $match[1], (int)$match[2] => $match[3]] as $number => $rest) {
+                if (isset($repeated[$rest]) || isset($repeated[rawurldecode($rest)])) {
+                    $taken[$number] = true;
+                }
             }
         }
         $number = 1;

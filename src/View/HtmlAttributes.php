@@ -21,11 +21,43 @@ final class HtmlAttributes
     private const TEXT_ELEMENTS = ['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'];
 
     /**
+     * Elements in a drawing or a formula whose content is HTML again.
+     *
+     * @var array<string, array<string>>
+     */
+    private const HTML_INSIDE = [
+        'svg' => ['foreignobject', 'desc', 'title'],
+        'math' => ['mi', 'mo', 'mn', 'ms', 'mtext'],
+    ];
+
+    /**
+     * Start tags that end a drawing or a formula.
+     *
+     * @var string
+     */
+    private const LEAVES = '/^(?:b|big|blockquote|body|br|center|code|d[dlt]|div|em|embed|h[1-6r]|head|i|img|li|listing|menu|meta|nobr|ol|p|pre'
+        . '|ruby|s|small|span|strong|strike|su[bp]|table|tt|u|ul|var)$/';
+
+    /**
      * @var string
      */
     private const BLANKS = " \t\n\r\f";
 
     private int $at = 0;
+
+    /**
+     * The open drawings and formulas and the elements with HTML inside them, outermost first.
+     *
+     * @var array<string>
+     */
+    private array $open = [];
+
+    /**
+     * How often each element is open.
+     *
+     * @var array<string, int>
+     */
+    private array $counts = [];
 
     private function __construct(private readonly string $html)
     {
@@ -60,15 +92,63 @@ final class HtmlAttributes
             $element = strtolower($match[2]);
             $attributes = $this->attributes($element);
             if ($match[1] === '/') {
+                $this->close($element);
+
                 continue;
             }
             foreach ($attributes as $attribute) {
                 yield $attribute;
             }
-            if (in_array($element, self::TEXT_ELEMENTS, true)) {
+            if (!$this->enter($element, $this->html[$this->at - 2] === '/') && in_array($element, self::TEXT_ELEMENTS, true)) {
                 $this->skipTo(preg_match('~</' . $element . '(?=[\s/>])~i', $this->html, $end, PREG_OFFSET_CAPTURE, $this->at) === 1 ? $end[0][1] : false);
             }
         }
+    }
+
+    /**
+     * Notes a start tag and tells whether it belongs to a drawing or a formula, where a tag can close itself.
+     */
+    private function enter(string $element, bool $isClosed): bool
+    {
+        if ($this->isForeign() && preg_match(self::LEAVES, $element) === 1) {
+            while ($this->isForeign()) {
+                $this->leave();
+            }
+        }
+        $isForeign = $this->isForeign();
+        $isRoot = isset(self::HTML_INSIDE[$element]);
+        if (!$isClosed && ($isRoot || in_array($element, self::HTML_INSIDE[$this->innermost()] ?? [], true))) {
+            $this->open[] = $element;
+            $this->counts[$element] = ($this->counts[$element] ?? 0) + 1;
+        }
+
+        return $isForeign || $isRoot;
+    }
+
+    private function close(string $element): void
+    {
+        $count = $this->counts[$element] ?? 0;
+        while ($count > 0 && $this->counts[$element] === $count) {
+            $this->leave();
+        }
+    }
+
+    private function leave(): void
+    {
+        $element = array_pop($this->open);
+        if ($element !== null) {
+            $this->counts[$element]--;
+        }
+    }
+
+    private function isForeign(): bool
+    {
+        return isset(self::HTML_INSIDE[$this->innermost()]);
+    }
+
+    private function innermost(): string
+    {
+        return $this->open === [] ? '' : $this->open[count($this->open) - 1];
     }
 
     /**
@@ -76,7 +156,9 @@ final class HtmlAttributes
      */
     private function skipMarkup(): void
     {
-        if (preg_match('~\G!--(?:-?>)?~', $this->html, $match, 0, $this->at) === 1) {
+        if ($this->isForeign() && substr_compare($this->html, '![CDATA[', $this->at, 8) === 0) {
+            $this->skipTo(strpos($this->html, ']]>', $this->at));
+        } elseif (preg_match('~\G!--(?:-?>)?~', $this->html, $match, 0, $this->at) === 1) {
             $this->at += strlen($match[0]);
             if (!str_ends_with($match[0], '>')) {
                 // The dashes of the opening may be those of the end.

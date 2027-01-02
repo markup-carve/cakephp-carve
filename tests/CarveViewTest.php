@@ -280,6 +280,9 @@ class CarveViewTest extends TestCase
         $comment = '<!-- <i id="Trip"> -->';
         $script = '<script>"<i id=\'Trip\'>"</script>';
         $ampersand = "<i id='A&#38;B'></i>";
+        $svg = '<svg><title/><style/><desc><i id="Trip"></i></desc></svg>';
+        $cdata = '<svg><![CDATA[<i id="Trip">]]></svg>';
+        $mixed = '<i id="Ü%62er"></i><i id="Über"></i>';
         $encoded = '<i id="%54rip"></i><i id="Trip"></i>';
 
         return [
@@ -290,6 +293,24 @@ class CarveViewTest extends TestCase
             'named anchor' => [$layout, $raw($anchor), $renamed($anchor)],
             'comment' => [$layout, $raw($comment), $kept($comment)],
             'script' => [$layout, $raw($script), $kept($script)],
+            'closed elements in a drawing' => [$layout, $raw($svg), $renamed($svg)],
+            'text in a drawing' => [$layout, $raw($cdata), $kept($cdata)],
+            'unrelated id with the layout prefix' => [
+                $layout, "= Trip\n\n{#layout-Other}\nx\n",
+                "<p><a href=\"#layout-Trip\">go</a></p>\n<h1 id=\"Trip\">Trip</h1>\n<p id=\"layout-Other\">x</p>\n<h1 id=\"layout-Trip\">Trip</h1>",
+            ],
+            'repeated id that starts with a number' => [
+                "{{content}}\n\n{#1-Trip}\nx\n", $raw('<i id="1-Trip"></i><i id="layout-1-Trip"></i>'),
+                "<p><i id=\"1-Trip\"></i><i id=\"layout-1-Trip\"></i></p>\n<p id=\"layout-2-1-Trip\">x</p>",
+            ],
+            'encoded id with the layout prefix' => [
+                "[go](#%54rip)\n\n{{content}}\n\n= Trip\n", $raw('<i id="Trip"></i><i id="layout-%54rip"></i>'),
+                "<p><a href=\"#layout-2-%54rip\">go</a></p>\n<p><i id=\"Trip\"></i><i id=\"layout-%54rip\"></i></p>\n<h1 id=\"layout-2-Trip\">Trip</h1>",
+            ],
+            'partly encoded link' => [
+                "[go](#Ü%62er)\n\n{{content}}\n\n= Über\n", $raw($mixed),
+                "<p><a href=\"#layout-Ü%62er\">go</a></p>\n<p>" . $mixed . "</p>\n<h1 id=\"layout-Über\">Über</h1>",
+            ],
             'attribute text in the layout' => [
                 "[x](url \"set id=else\"){#Trip} [go](#Trip)\n\n{{content}}\n", "= Trip\n",
                 "<p><a href=\"url\" title=\"set id=else\" id=\"layout-Trip\">x</a> <a href=\"#layout-Trip\">go</a></p>\n<h1 id=\"Trip\">Trip</h1>",
