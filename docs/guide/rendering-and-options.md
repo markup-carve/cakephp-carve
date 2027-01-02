@@ -36,14 +36,15 @@ Use carve-php enum cases for `profile`, `mode`, `softBreak`, and `headingIds`, o
 | `smartTypography` | Boolean | `true` | Enable typographic substitutions. |
 | `softBreak` | `newline`, `space`, `br` | `newline` | Render soft line breaks. |
 | `headingIds` | Engine heading ID mode | `keep-case` | Choose generated heading IDs. |
+| `idPrefix` | String | Empty | Put a prefix before every ID in the HTML and every link to one, so several texts can share a page. |
 | `social` | Mention and tag URL options | Empty | Link social references. |
 | `sourceLines` | Boolean | `false` | Add source positions to HTML. |
 | `strictLosses` | Boolean | `false` | Treat render losses as errors: a render or an export with one throws. |
-| `roundtrip` | Boolean | `false` | Emit roundtrip carriers. |
+| `roundtrip` | Boolean | `false` | Emit roundtrip carriers in HTML and Markdown. |
 | `rules` | Lint rule ID to `on`, `off`, boolean, or `RuleState` | Empty | Turn lint rules on or off for `lint()` and `lintFile()`. |
 | `platforms` | `github` or `Platform` cases | Empty | Run the platform lint rules (`platform-issue-reference`, `platform-mention-token`). |
 | `symbols`, `labels` | Name to string map | Empty | Override symbols and UI labels. |
-| `includeRoot` | Path or `null` | `null` | Confine file includes to an absolute root. |
+| `includeRoot` | Absolute path or `null` | `null` | Confine file includes to this root. |
 | `includeResolver` | Carve resolver or callable | `null` | Supply custom include content. |
 | `extensions` | Carve definitions, providers, or named bundles | Empty | Register 0.2 extensions. |
 | `writers` | Carve output writer instances | Empty | Register output targets. |
@@ -60,7 +61,7 @@ $result = $renderer->renderFile(ROOT . '/content/article.crv', [
 ]);
 ```
 
-`includeRoot` must contain the entry file. A document reads at most 1,000 includes; later ones stay unexpanded and a warning reports `include-budget`. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. Each include is resolved once per render. `lintFile()` uses the same resolver configuration and gives a finding in included text the resolver's `id` as `file`, with the line and column in that text.
+`includeRoot` must be absolute and contain the entry file. A document reads at most 1,000 includes; later ones stay unexpanded and a warning reports `include-budget`. A custom `includeResolver` takes precedence and implements `IncludeResolver::resolve(IncludeRequest $request): IncludeResponse`, or is a callable with the same signature. Legacy callables accepting and returning arrays also work. The result exposes each include path, resolved state, and dependency identity. Each include is resolved once per render. `lintFile()` uses the same resolver configuration and gives a finding in included text the resolver's `id` as `file`, with the line and column in that text.
 
 ## Formatting, linting, and import
 

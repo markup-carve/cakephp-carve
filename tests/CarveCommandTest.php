@@ -162,6 +162,20 @@ class CarveCommandTest extends TestCase
         }
     }
 
+    public function testLintReadsARelativeIncludeRootFromTheWorkingDirectory(): void
+    {
+        file_put_contents($this->root . '/main.crv', "{{ part.crv }}\n");
+        file_put_contents($this->root . '/part.crv', "**Hello**\n");
+        $directory = (string)getcwd();
+        chdir(dirname($this->root));
+        try {
+            $this->exec('carve lint --include-root ' . basename($this->root) . ' ' . $this->root . '/main.crv');
+            $this->assertErrorContains('part.crv:1:1: markdown-strong-double-star');
+        } finally {
+            chdir($directory);
+        }
+    }
+
     public function testLintKeepsEqualFindingsOfDifferentFiles(): void
     {
         file_put_contents($this->root . '/main.crv', "{{ x }}\n");

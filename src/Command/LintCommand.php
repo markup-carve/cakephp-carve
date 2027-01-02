@@ -17,7 +17,7 @@ class LintCommand extends Command
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         return $parser->addArgument('files', ['separator' => ',', 'required' => true])
-            ->addOption('include-root', ['help' => 'Absolute root for include linting'])
+            ->addOption('include-root', ['help' => 'Root directory for include linting'])
             ->addOption('rule', ['help' => 'Turn a lint rule on (`id` or `id=on`) or off (`id=off`); repeatable', 'multiple' => true]);
     }
 
@@ -42,6 +42,9 @@ class LintCommand extends Command
             $rules[$rule] = $state;
         }
         $root = $args->getOption('include-root');
+        if (is_string($root)) {
+            $root = realpath($root) ?: $root;
+        }
         $reported = [];
         foreach ($paths as $path) {
             try {

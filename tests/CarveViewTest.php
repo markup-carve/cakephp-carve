@@ -10,6 +10,7 @@ use Cake\Core\Configure;
 use Cake\Http\ServerRequest;
 use Closure;
 use MarkupCarve\CakeCarve\View\CarveView;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Stringable;
 
@@ -146,5 +147,106 @@ class CarveViewTest extends TestCase
             "<p># A</p>\n<p># B</p>",
             $this->view("= A\n\n{{content}}\n", "= B\n", ['preset' => 'comment', 'serialize' => ['x']]),
         );
+    }
+
+    public function testLayoutIdsDoNotRepeatTheIdsOfTheBody(): void
+    {
+        $html = $this->view("Trip[^b]\n\n{{content}}\n\n[^b]: June.\n", "Walk[^a]\n\n[^a]: Pier.\n");
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['layout-fnref1', 'fnref1', 'fn1', 'layout-fn1'], $ids[1]);
+        preg_match_all('/\shref="#([^"]*)"/', $html, $links);
+        self::assertSame(['layout-fn1', 'fn1', 'fnref1', 'layout-fnref1'], $links[1]);
+    }
+
+    public function testOnlyRepeatedLayoutIdsChange(): void
+    {
+        $html = $this->view(
+            "{#top}\n= Top\n\n[a](#top) </#Über> [b](#Trip) [c](#Walk) </#Trip>\n\n{{content}}\n\n= Trip\n\n= Über\n\n{#layout-Trip}\nx\n",
+            "= Trip\n\n== Walk\n\n[d](#Trip)\n\n== Über\n",
+        );
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['top', 'Trip', 'Walk', 'Über', 'layout-2-Trip', 'layout-2-Über', 'layout-Trip'], $ids[1]);
+        preg_match_all('/\shref="#([^"]*)"/', $html, $links);
+        self::assertSame(['top', 'layout-2-Über', 'layout-2-Trip', 'Walk', 'layout-2-Trip', 'Trip'], $links[1]);
+    }
+
+    public function testLayoutKeepsTheConfiguredIdPrefix(): void
+    {
+        $html = $this->view("= Trip\n\n{{content}}\n", "= Trip\n", ['idPrefix' => 'p-']);
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['layout-p-Trip', 'p-Trip'], $ids[1]);
+    }
+
+    public function testLayoutTabsAreAGroupOfTheirOwn(): void
+    {
+        $tabs = ":::: tabs\n::: tab \"A\"\na\n:::\n::: tab \"B\"\nb\n:::\n::::\n";
+        $html = $this->view($tabs . "\n{{content}}\n", $tabs, ['extensions' => ['tabs']]);
+
+        preg_match_all('/<input\b[^>]*\sname="([^"]*)"/', $html, $names);
+        self::assertCount(4, $names[1]);
+        self::assertCount(2, array_unique($names[1]));
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(array_unique($ids[1]), $ids[1]);
+        self::assertStringNotContainsString('carvecontent', $html);
+    }
+
+    /**
+     * @param string $layout
+     * @param string $body
+     * @param array<string, mixed> $options
+     * @param array<string> $ids
+     * @param array<string> $targets
+     */
+    #[DataProvider('layoutIds')]
+    public function testLayoutIdsAndLinks(string $layout, string $body, array $options, array $ids, array $targets): void
+    {
+        $html = $this->view($layout, $body, $options);
+
+        preg_match_all('/<[^<>]*\sid=["\']?([^"\'\s>]*)/', $html, $matches);
+        self::assertSame($ids, $matches[1]);
+        preg_match_all('/\shref="#([^"]*)"/', $html, $matches);
+        self::assertSame($targets, $matches[1]);
+    }
+
+    /**
+     * @return array<string, array{string, string, array<string, mixed>, array<string>, array<string>}>
+     */
+    public static function layoutIds(): array
+    {
+        $raw = static fn (string $html): string => '`' . $html . "`{=html}\n";
+
+        return [
+            'raw id in the layout' => [
+                $raw('<i id="layout-Trip"></i>') . "\n{{content}}\n\n= Trip\n", "= Trip\n", ['rawHtml' => true],
+                ['layout-Trip', 'Trip', 'layout-2-Trip'], [],
+            ],
+            'raw ids in the body' => [
+                "{{content}}\n\n= Trip\n\n= Walk\n", $raw("<i id='Trip'></i><i id=Walk></i>"), ['rawHtml' => true],
+                ['Trip', 'Walk', 'layout-Trip', 'layout-Walk'], [],
+            ],
+            'contents of a body with a prefix' => [
+                "[go](#{{carve.toc.0.id}}) [own](#Trip)\n\n{{content}}\n\n= Trip\n", "= Walk\n", ['idPrefix' => 'p-'],
+                ['p-Walk', 'p-Trip'], ['p-Walk', 'p-Trip'],
+            ],
+            'encoded link' => [
+                "[go](#%C3%9Cber)\n\n{{content}}\n\n= Über\n", "= Über\n", [],
+                ['Über', 'layout-Über'], ['layout-Über'],
+            ],
+            'numeric id' => [
+                "[go](#5)\n\n{{content}}\n\n{#5}\nx\n", "{#5}\ny\n", [],
+                ['5', 'layout-5'], ['layout-5'],
+            ],
+        ];
+    }
+
+    public function testInputGroupOfTheBodyIsNoId(): void
+    {
+        $html = $this->view("{{content}}\n\n= tabs-1\n", ":::: tabs\n::: tab \"A\"\na\n:::\n::::\n", ['extensions' => ['tabs']]);
+
+        self::assertStringContainsString('name="tabs-1"', $html);
+        self::assertStringContainsString('<section id="tabs-1">', $html);
     }
 }

@@ -78,7 +78,10 @@ class CarveView extends View
             $source = preg_replace('/(^[ \t]+)?\{\{content\}\}/m', "\n\n\$1" . $slot . "\n\n", $layout, -1, $slots) ?? $layout;
             $source = self::interpolate($source, $dataForView, $values);
         } while (substr_count($source, $slot) > $slots);
-        $html = $renderer->toHtml($source);
+        $marker = $slot . '-';
+        $idPrefix = $renderer->resolveOptions()['idPrefix'] ?? '';
+        $idPrefix = is_string($idPrefix) ? $idPrefix : '';
+        $html = LayoutIds::separate($renderer->toHtml($source, ['idPrefix' => $marker . $idPrefix]), $marker, $idPrefix, $content);
         if ($slots === 0) {
             return $html . $content;
         }

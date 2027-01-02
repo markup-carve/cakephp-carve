@@ -103,6 +103,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
             'softBreak' => 'newline',
             'social' => [],
             'headingIds' => 'keep-case',
+            'idPrefix' => '',
             'sourceLines' => false,
             'strictLosses' => false,
             'roundtrip' => false,
@@ -522,6 +523,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
             headingIds: self::enumOption($settings, 'headingIds', HeadingIds::class),
             headingShift: self::intOption($settings, 'headingShift'),
             includes: ($resolver instanceof Closure || $resolver instanceof IncludeResolver) ? new Includes($resolver, file: is_string($file) ? $file : null) : OptionDefault::Unset,
+            idPrefix: self::stringOption($settings, 'idPrefix'),
             maxLosses: self::intOption($settings, 'maxLosses'),
             mode: self::enumOption($settings, 'mode', RenderMode::class),
             profile: self::enumOption($settings, 'profile', RenderProfile::class),
@@ -692,6 +694,24 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
      * @param string $key
      *
      * @throws \InvalidArgumentException
+     */
+    private static function stringOption(array $settings, string $key): OptionDefault|string
+    {
+        if (!array_key_exists($key, $settings)) {
+            return OptionDefault::Unset;
+        }
+        if (!is_string($settings[$key])) {
+            throw new InvalidArgumentException('Invalid Carve option: ' . $key);
+        }
+
+        return $settings[$key];
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param string $key
+     *
+     * @throws \InvalidArgumentException
      *
      * @return \MarkupCarve\Carve\Option\OptionDefault|array<string, string>
      */
@@ -732,6 +752,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
             throw new InvalidArgumentException('Invalid Carve extensions.');
         }
         $factory = new ExtensionFactory();
+        $static = in_array($effective['mode'], [RenderMode::Static, RenderMode::Static->value], true);
         foreach ($effective['extensions'] as $extension) {
             if (!is_string($extension) && !is_array($extension) && !$extension instanceof Name && !$extension instanceof ExtensionDefinition && !$extension instanceof ExtensionProvider) {
                 throw new InvalidArgumentException('Invalid Carve extension entry.');
@@ -753,7 +774,8 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
             $created = $factory->create($extension);
             foreach ($created as $entry) {
                 foreach ($entry instanceof ExtensionProvider ? $entry->definitions() : [$entry] as $definition) {
-                    if (($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement') && $definition->renderer === null) {
+                    $own = $definition->renderer ?? ($static ? $definition->buildTimeRenderer : null);
+                    if ($own === null && ($definition->name === 'carve.toc' || $definition->name === 'carve.tocPlacement')) {
                         $standardRenderers[$definition->name] = 'standard';
                     }
                 }
@@ -770,7 +792,7 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
                 throw new InvalidArgumentException('Invalid Carve renderers.');
             }
             $out['renderers'] = array_replace($standardRenderers, $effective['renderers']);
-            foreach (['rawHtml', 'urlPolicy', 'profile', 'mode', 'sections', 'smartTypography', 'softBreak', 'social', 'headingIds', 'sourceLines', 'strictLosses', 'roundtrip', 'symbols', 'labels'] as $key) {
+            foreach (['rawHtml', 'urlPolicy', 'profile', 'mode', 'sections', 'smartTypography', 'softBreak', 'social', 'headingIds', 'idPrefix', 'sourceLines', 'strictLosses', 'roundtrip', 'symbols', 'labels'] as $key) {
                 $out[$key] = $effective[$key];
             }
         }
@@ -778,6 +800,9 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         if ($file !== null && $resolver === null && $effective['includeRoot'] !== null) {
             if (!is_string($effective['includeRoot'])) {
                 throw new InvalidArgumentException('Invalid Carve includeRoot.');
+            }
+            if (!str_starts_with($effective['includeRoot'], '/')) {
+                throw new InvalidArgumentException('Carve includeRoot must be an absolute directory.');
             }
             $root = realpath($effective['includeRoot']);
             if ($root === false || !str_starts_with($file, rtrim($root, '/') . '/')) {
@@ -959,9 +984,9 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
         $writerOptions = $this->engineOptions($effective, 'render', $file);
         if ($target !== 'text') {
             $read = ['smartTypography', 'strictLosses', 'urlPolicy', 'profile', 'extensions'];
-            // The engine's plain text and ANSI exports refuse these two.
+            // The engine's plain text and ANSI exports refuse these.
             if ($target === 'markdown') {
-                array_push($read, 'headingShift', 'social');
+                array_push($read, 'headingShift', 'social', 'roundtrip');
             }
             $writerOptions = array_intersect_key($writerOptions, array_flip($read));
         }
@@ -1165,6 +1190,14 @@ class CarveRenderer implements CarveRendererInterface, LintsWithOptions
             if ($options[$name] !== null && $options[$name] !== [] && !isset($cache['version'])) {
                 return null;
             }
+        }
+        // What a resolver answers can change while the source stays the same; a file key covers includes itself.
+        if ($kind === 'string' && ($options['includeResolver'] ?? $options['includes']) !== null) {
+            return null;
+        }
+        $social = is_array($options['social']) ? $options['social'] : [];
+        if (isset($social['resolveMention']) || isset($social['resolveTag'])) {
+            return null;
         }
         $keyOptions = $options;
         unset($keyOptions['cache'], $keyOptions['presets']);
