@@ -17,6 +17,6 @@ The cache key includes the source, effective options, and the installed versions
 
 ## Handle custom extensions and includes
 
-Extension definitions, output writer instances, and resolver callbacks can carry state the cache cannot identify. These renders skip caching by default. Setting `version` under `cache` allows it for extensions and writers; change it whenever their code changes. Renders with a mention or tag resolver, and strings with a custom include resolver, are never cached. For files, a custom include resolver with a stable `IncludeCacheKeyProvider` key can identify its content, but the adapter still avoids caching when an option contains an object.
+Extension definitions, output writer instances, and resolver callbacks can carry state the cache cannot identify. These renders skip caching by default. Setting `version` under `cache` allows it for extensions configured by name; an object or closure in the options always skips the cache. Renders with a mention or tag resolver, and strings with a custom include resolver, are never cached. For files, a custom include resolver with a stable `IncludeCacheKeyProvider` key can identify its content, but the adapter still avoids caching when an option contains an object.
 
 A file rendered with `includeRoot` uses the hash of each resolved included file in its cache key. An unresolved include or a custom resolver without a stable cache identity skips file caching, also when `includeRoot` is set.

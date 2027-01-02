@@ -80,7 +80,8 @@ class CarveView extends View
         } while (substr_count($source, $slot) > $slots);
         $marker = $slot . '-';
         $idPrefix = $renderer->resolveOptions()['idPrefix'] ?? '';
-        $html = self::separateIds($renderer->toHtml($source, ['idPrefix' => $marker . (is_string($idPrefix) ? $idPrefix : '')]), $marker, $content);
+        $idPrefix = is_string($idPrefix) ? $idPrefix : '';
+        $html = LayoutIds::separate($renderer->toHtml($source, ['idPrefix' => $marker . $idPrefix]), $marker, $idPrefix, $content);
         if ($slots === 0) {
             return $html . $content;
         }
@@ -94,40 +95,6 @@ class CarveView extends View
         }, $html) ?? $html;
 
         return str_replace($slot, $content, $html);
-    }
-
-    /**
-     * Takes the marker off the ids of the layout and the links to them, and renames the ids the body has too.
-     */
-    private static function separateIds(string $html, string $marker, string $content): string
-    {
-        preg_match_all('/\s(?:id|name)="' . $marker . '([^"]*)"/', $html, $matches);
-        $layoutIds = array_fill_keys($matches[1], true);
-        preg_match_all('/<[a-z][^<>]*+>/i', $content, $tags);
-        preg_match_all('/\s(?:id|name)="([^"]*)"/i', implode('', $tags[0]), $matches);
-        $bodyIds = array_fill_keys($matches[1], true);
-        $repeated = array_intersect_key($layoutIds, $bodyIds);
-        $prefix = 'layout-';
-        for ($try = 2; array_intersect_key(self::prefixedKeys($repeated, $prefix), $layoutIds + $bodyIds) !== []; $try++) {
-            $prefix = 'layout-' . $try . '-';
-        }
-
-        return preg_replace_callback(
-            '/' . $marker . '([^"\s]*)/',
-            static fn (array $match): string => (isset($repeated[$match[1]]) ? $prefix : '') . $match[1],
-            $html,
-        ) ?? $html;
-    }
-
-    /**
-     * @param array<array-key, true> $ids
-     * @param string $prefix
-     *
-     * @return array<string, true>
-     */
-    private static function prefixedKeys(array $ids, string $prefix): array
-    {
-        return array_fill_keys(array_map(static fn (int|string $id): string => $prefix . $id, array_keys($ids)), true);
     }
 
     /**
