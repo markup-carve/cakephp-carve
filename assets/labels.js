@@ -40,6 +40,8 @@ const DEFAULT_LABELS = {
   remove: 'Remove',
   cancel: 'Cancel',
   loss: 'Carve cannot store part of this edit.',
+  length: 'The Carve source has the wrong length:',
+  denied: 'This address is not allowed.',
   unreadable: 'The visual editor cannot show this source.',
 };
 

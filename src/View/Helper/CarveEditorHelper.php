@@ -7,6 +7,7 @@ namespace MarkupCarve\CakeCarve\View\Helper;
 use Cake\Core\Configure;
 use Cake\View\Helper;
 use MarkupCarve\Carve\Option\UrlPolicy;
+use function Cake\Core\h;
 
 /**
  * Renders a form field with the visual Carve editor on top of its textarea.
@@ -54,9 +55,12 @@ class CarveEditorHelper extends Helper
             $this->assets();
         }
 
+        $json = $this->editorOptions($config);
+
         return $this->Form->control($fieldName, $options + [
             'type' => 'textarea',
-            'data-carve-editor' => $this->editorOptions($config),
+            // `escape => false`, for a label with markup, leaves every attribute as it is.
+            'data-carve-editor' => ($options['escape'] ?? true) ? $json : h($json),
         ]);
     }
 

@@ -131,3 +131,93 @@ test('destroy gives the textarea back', () => {
   assert.equal(textarea.parentNode, document.querySelector('form'));
   assert.equal(document.querySelector('.carve-editor'), null);
 });
+
+test('a cleared field is empty, so a required one is missing', () => {
+  const textarea = field('Text.\n', 'required');
+  const control = mount(textarea);
+  control.editor.chain().selectAll().deleteSelection().run();
+  control.flush();
+  assert.equal(textarea.value, '');
+});
+
+test('the URL policy holds for what the user adds', () => {
+  const textarea = field('Text.\n');
+  const control = mount(textarea, { urlPolicy: { allow: ['https'] } });
+  const add = address => {
+    document.querySelector('[data-action="image"]').click();
+    const input = document.querySelector('.carve-editor-panel input');
+    input.value = address;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+  add('http://example.org/a.png');
+  assert.equal(document.querySelector('.carve-editor-notice').textContent, 'This address is not allowed.');
+  assert.equal(document.querySelector('.carve-editor-content img[src]'), null);
+  control.editor.commands.setImage({ src: 'http://example.org/a.png' });
+  assert.equal(document.querySelector('.carve-editor-content img:not(.ProseMirror-separator)').getAttribute('src'), 'data:,');
+  control.editor.commands.undo();
+  control.editor.commands.selectAll();
+  assert.equal(control.editor.commands.setLink({ href: 'http://example.org' }), false);
+  assert.equal(control.editor.commands.setLink({ href: 'https://example.org' }), true);
+});
+
+test('a field that fails leaves its neighbor alone', () => {
+  document.body.innerHTML = '<form><textarea name="a" data-carve-editor="{}">A</textarea><textarea name="b" data-carve-editor="{">B</textarea></form>';
+  const { error } = console;
+  console.error = () => {};
+  assert.equal(mountAll().length, 1);
+  console.error = error;
+  assert.deepEqual([...document.querySelectorAll('textarea')].map(({ name, hidden }) => [name, hidden]), [['a', true], ['b', false]]);
+  assert.equal(document.querySelectorAll('.carve-editor').length, 1);
+});
+
+test('source the editor cannot load is not replaced by the old document', () => {
+  const textarea = field('Old.\n');
+  const control = mount(textarea);
+  control.setMode('source');
+  textarea.value = 'New.\n';
+  const { error } = console;
+  console.error = () => {};
+  const { commandManager } = control.editor;
+  Object.defineProperty(control.editor, 'commands', { configurable: true, value: { ...commandManager.commands, setCarveContent: () => { throw new Error('no'); } } });
+  control.setMode('visual');
+  control.setMode('visual');
+  assert.equal(textarea.hidden, false);
+  delete control.editor.commands;
+  console.error = error;
+  control.setMode('visual');
+  assert.equal(control.editor.getText(), 'New.');
+});
+
+test('length limits hold for visual edits', () => {
+  const textarea = field('One.\n', 'maxlength="8"');
+  const control = mount(textarea);
+  control.editor.commands.insertContent('12345678');
+  textarea.form.dispatchEvent(new Event('click', { bubbles: true }));
+  assert.equal(textarea.checkValidity(), false);
+  control.editor.commands.undo();
+  control.flush();
+  assert.equal(textarea.checkValidity(), true);
+});
+
+test('a field locked later cannot be edited, and can be unlocked', async () => {
+  const textarea = field('Text.\n');
+  const control = mount(textarea);
+  textarea.readOnly = true;
+  await wait(20);
+  assert.equal(control.editor.isEditable, false);
+  assert.equal(document.querySelector('.carve-editor-toolbar').hidden, true);
+  textarea.readOnly = false;
+  await wait(20);
+  assert.equal(control.editor.isEditable, true);
+});
+
+test('a canceled reset keeps the edit', async () => {
+  const textarea = field('Text.\n');
+  const control = mount(textarea);
+  textarea.form.addEventListener('reset', event => event.preventDefault());
+  control.editor.chain().selectAll().toggleBold().run();
+  textarea.form.dispatchEvent(new Event('reset', { cancelable: true }));
+  await wait(10);
+  control.flush();
+  assert.equal(textarea.value, '*Text.*\n');
+});

@@ -108,4 +108,9 @@ class CarveEditorHelperTest extends TestCase
         Configure::write('Carve.urlPolicy', new UrlPolicy(allow: ['https']));
         self::assertSame(['allow' => ['https']], $this->options()['urlPolicy']);
     }
+
+    public function testOptionsStayReadableWhenTheFieldIsNotEscaped(): void
+    {
+        self::assertSame(['mode' => 'visual'], $this->options(['escape' => false, 'label' => '<b>Body</b>']));
+    }
 }

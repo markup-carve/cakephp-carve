@@ -7,7 +7,7 @@
  */
 import { Editor } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
-import { AST_VERSION, CarveWriteError, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '@markup-carve/carve';
+import { AST_VERSION, CarveWriteError, isUrlAllowed, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
 import { createToolbar } from './toolbar.js';
 import { resolveLabels } from './labels.js';
@@ -15,10 +15,14 @@ import { resolveLabels } from './labels.js';
 const engine = { AST_VERSION, parse, parseWithLayout, treesEqual, write };
 const WRITE_DELAY = 150;
 const mounted = new WeakMap();
+const roots = new WeakMap();
 let count = 0;
 
-/** Carve source for an editor document; `losses` takes what the source could not hold. */
-function toCarve(json, source, losses) {
+/** Carve source for the editor's document; `losses` takes what the source could not hold. */
+function toCarve(editor, source, losses) {
+  // The writer ends an empty document with a line feed, which a required field would take for an answer.
+  if (editor.isEmpty) return '';
+  const json = editor.getJSON();
   try {
     return serializeToCarve(json, { engine, source });
   } catch (error) {
@@ -46,6 +50,7 @@ export function mount(textarea, options = readOptions(textarea)) {
   const labels = resolveLabels(options.labels);
   const id = `carve-editor-${++count}`;
   const load = source => carveToProseMirror(source, { engine, ...(options.urlPolicy && { urlPolicy: options.urlPolicy }) });
+  const allowed = url => isUrlAllowed(url, options.urlPolicy);
   const locked = () => textarea.matches(':disabled') || textarea.readOnly;
   const abort = new AbortController();
   const on = (target, type, listener, capture = false) => target.addEventListener(type, listener, { signal: abort.signal, capture });
@@ -72,6 +77,7 @@ export function mount(textarea, options = readOptions(textarea)) {
   notice.id = `${id}-notice`;
   notice.setAttribute('role', 'status');
   textarea.before(root);
+  roots.set(textarea, root);
 
   const fieldLabels = [...textarea.labels ?? []];
   fieldLabels.forEach((label, index) => { label.id ||= `${id}-label-${index}`; });
@@ -85,11 +91,17 @@ export function mount(textarea, options = readOptions(textarea)) {
   let mode = null;
   let timer = null;
   let noticeTimer = null;
+  let tooLong = false;
 
   const editor = new Editor({
     element: surface,
     // A trailing paragraph would be an edit nobody made.
-    extensions: [CarveKit.configure({ starterKit: { trailingNode: false }, link: { openOnClick: false } })],
+    extensions: [CarveKit.configure({
+      starterKit: { trailingNode: false },
+      link: { openOnClick: false, isAllowedUri: (url, { defaultValidate }) => allowed(url) && defaultValidate(url) },
+      // An empty data URL: the browser must not request a denied image. The document keeps its address.
+      image: { resolveSrc: src => allowed(src) ? src : 'data:,' },
+    })],
     content: load(loaded),
     editable: !locked(),
     injectNonce: document.querySelector('link[href*="carve-editor"]')?.nonce || undefined,
@@ -110,7 +122,7 @@ export function mount(textarea, options = readOptions(textarea)) {
       timer = setTimeout(flush, WRITE_DELAY);
     },
   });
-  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on });
+  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on, allowed, say });
   const bar = document.createElement('div');
   bar.className = 'carve-editor-bar';
   bar.append(toolbar.element, tabs);
@@ -122,13 +134,30 @@ export function mount(textarea, options = readOptions(textarea)) {
     clearTimeout(timer);
     timer = null;
     const losses = [];
-    current = toCarve(editor.getJSON(), loaded, losses);
+    current = toCarve(editor, loaded, losses);
     // Not at once: a line that appears on mousedown moves the submit button from under the pointer.
     if (losses.length) noticeTimer = setTimeout(() => say(`${labels.loss} ${losses.map(loss => loss.message).join(' ')}`), 300);
     if (textarea.value === current) return;
     textarea.value = current;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.dispatchEvent(new Event('change', { bubbles: true }));
+    checkLength();
+  }
+
+  /** The browser checks `maxlength` and `minlength` only for text typed into the textarea itself. */
+  function checkLength() {
+    const { length } = textarea.value;
+    const edited = textarea.value !== textarea.defaultValue;
+    const limit = edited && textarea.maxLength >= 0 && length > textarea.maxLength ? textarea.maxLength
+      : edited && length && textarea.minLength > length ? textarea.minLength : null;
+    if (limit === null && !tooLong) return;
+    tooLong = limit !== null;
+    textarea.setCustomValidity(tooLong ? `${labels.length} ${length} / ${limit}` : '');
+  }
+
+  function beforeSubmit() {
+    flush();
+    checkLength();
   }
 
   function say(message) {
@@ -136,16 +165,22 @@ export function mount(textarea, options = readOptions(textarea)) {
     notice.textContent = message;
   }
 
-  /** Show the textarea's text in the editor, with an undo history of its own. */
+  /** Show the textarea's text in the editor, with an undo history of its own. Throws for source the editor cannot show. */
   function reload() {
+    const source = textarea.value;
+    editor.commands.setCarveContent(load(source), { emitUpdate: false });
     clearTimeout(timer);
     timer = null;
-    loaded = textarea.value;
-    current = loaded;
-    editor.commands.setCarveContent(load(loaded), { emitUpdate: false });
+    loaded = source;
+    current = source;
     const { doc, plugins } = editor.state;
     editor.view.updateState(EditorState.create({ doc, plugins }));
     toolbar.update();
+  }
+
+  function unreadable(error) {
+    console.error(error);
+    say(labels.unreadable);
   }
 
   function setMode(next, focus = false) {
@@ -157,8 +192,7 @@ export function mount(textarea, options = readOptions(textarea)) {
         reload();
       } catch (error) {
         // Source the editor cannot show stays in the textarea, where it can still be edited and saved.
-        console.error(error);
-        say(labels.unreadable);
+        unreadable(error);
         return;
       }
     }
@@ -183,21 +217,38 @@ export function mount(textarea, options = readOptions(textarea)) {
   on(textarea, 'invalid', event => {
     if (mode !== 'visual') return;
     event.preventDefault();
+    // A handler of the application may have cleared the message by now.
+    checkLength();
     say(textarea.validationMessage);
     editor.commands.focus();
   });
   on(root, 'focusout', flush);
   if (textarea.form) {
     // A click on the submit button validates before `submit` fires, so the field has to be current by then.
-    on(textarea.form, 'click', flush, true);
-    on(textarea.form, 'keydown', event => { if (event.key === 'Enter' && !surface.contains(event.target)) flush(); }, true);
+    on(textarea.form, 'click', beforeSubmit, true);
+    on(textarea.form, 'keydown', event => { if (event.key === 'Enter' && !surface.contains(event.target)) beforeSubmit(); }, true);
     on(textarea.form, 'submit', flush, true);
-    on(textarea.form, 'reset', () => setTimeout(() => {
-      if (!abort.signal.aborted) {
+    // The fields change after the event, and a later listener can still cancel it.
+    on(textarea.form, 'reset', event => setTimeout(() => {
+      if (abort.signal.aborted || event.defaultPrevented) return;
+      checkLength();
+      try {
         reload();
         say('');
+      } catch (error) {
+        setMode('source');
+        unreadable(error);
       }
     }));
+  }
+  const locks = new MutationObserver(() => {
+    if (editor.isEditable !== locked()) return;
+    flush();
+    editor.setEditable(!locked(), false);
+    toolbar.show(mode === 'visual' && !locked());
+  });
+  for (let element = textarea; element; element = element.parentElement?.closest('fieldset')) {
+    locks.observe(element, { attributes: true, attributeFilter: ['disabled', 'readonly'] });
   }
 
   setMode(options.mode === 'source' ? 'source' : 'visual');
@@ -212,10 +263,12 @@ export function mount(textarea, options = readOptions(textarea)) {
       flush();
       clearTimeout(noticeTimer);
       abort.abort();
+      locks.disconnect();
       editor.destroy();
       root.replaceWith(textarea);
       textarea.hidden = false;
       mounted.delete(textarea);
+      roots.delete(textarea);
     },
   };
   mounted.set(textarea, control);
@@ -226,14 +279,14 @@ export function mount(textarea, options = readOptions(textarea)) {
 /** Mount every `textarea[data-carve-editor]` below `scope`. A field that fails stays a plain textarea. */
 export function mountAll(scope = document) {
   return [...scope.querySelectorAll('textarea[data-carve-editor]')].flatMap(textarea => {
-    const { parentNode, nextSibling } = textarea;
     try {
       return [mount(textarea)];
     } catch (error) {
       console.error(error);
-      const root = textarea.closest('.carve-editor') ?? textarea.previousElementSibling;
-      parentNode.insertBefore(textarea, nextSibling);
-      if (root?.matches('.carve-editor')) root.remove();
+      const root = roots.get(textarea);
+      if (root?.contains(textarea)) root.before(textarea);
+      root?.remove();
+      roots.delete(textarea);
       textarea.hidden = false;
       return [];
     }

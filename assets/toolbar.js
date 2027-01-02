@@ -38,7 +38,7 @@ export const DEFAULT_TOOLBAR = [
   'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'note', 'table', 'rule', '|', 'undo', 'redo',
 ];
 
-export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on }) {
+export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on, allowed, say }) {
   const element = document.createElement('div');
   element.className = 'carve-editor-toolbar';
   element.setAttribute('role', 'toolbar');
@@ -155,7 +155,12 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on 
     panel.dataset.apply = name;
     applyPanel = () => {
       const address = url.value.trim();
-      if (!address) return url.focus();
+      if (!address || !allowed(address)) {
+        say(address ? labels.denied : '');
+        url.focus();
+        return;
+      }
+      say('');
       const chain = editor.chain().focus();
       if (isLink) chain.setLink({ href: address }).run();
       else if (active) chain.updateAttributes('image', { src: address, alt: alt.value }).run();
