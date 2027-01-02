@@ -13,6 +13,22 @@ namespace MarkupCarve\CakeCarve\View;
 final class LayoutIds
 {
     /**
+     * @param array<array-key, true> $own The ids Carve gave the layout.
+     * @param array<array-key, true> $raw The ids in raw HTML of the layout.
+     * @param array<array-key, true> $body
+     * @param string $idPrefix The configured prefix.
+     * @param string $rename What an id that the body has too gets in front.
+     */
+    private function __construct(
+        private readonly array $own,
+        private readonly array $raw,
+        private readonly array $body,
+        private readonly string $idPrefix,
+        private readonly string $rename,
+    ) {
+    }
+
+    /**
      * Takes the marker off and renames what the body has too: a fragment id, or the name of a group of inputs.
      *
      * @param string $html The layout, rendered with the marker and the configured prefix as id prefix.
@@ -22,93 +38,115 @@ final class LayoutIds
      */
     public static function separate(string $html, string $marker, string $idPrefix, string $body): string
     {
-        $layoutTags = self::tags($html);
-        $bodyTags = self::tags($body);
+        [$bodyIds, $bodyGroups] = self::names($body);
+        $marked = [];
+        [$rawIds, $rawGroups, $ownIds, $ownGroups] = self::names($html, $marker, $marked);
+        $ids = new self($ownIds, $rawIds, $bodyIds, $idPrefix, self::freePrefix($ownIds + $rawIds + $bodyIds));
+        $groups = new self($ownGroups, $rawGroups, $bodyGroups, $idPrefix, self::freePrefix($ownGroups + $rawGroups + $bodyGroups));
 
-        $groups = self::values($layoutTags, 'name', true);
-        $renamed = self::renamed($groups, self::values($bodyTags, 'name', true), $marker);
-        $html = preg_replace_callback(
-            '/(<input\b[^<>]*?\sname=")' . $marker . '([^"]*)/i',
-            static fn (array $match): string => $match[1] . ($renamed[$match[2]] ?? $match[2]),
-            $html,
-        ) ?? $html;
+        $result = '';
+        $at = 0;
+        foreach ($marked as $attribute) {
+            $value = $attribute['value'];
+            $names = self::isGroup($attribute) ? $groups : $ids;
+            $pattern = '/(^#)?' . $marker . (in_array($attribute['name'], ['id', 'name', 'href'], true) ? '(.*)/s' : '([^ \t\n\r\f]*)/');
+            $new = preg_replace_callback($pattern, static fn (array $match): string => $match[1]
+                . ($match[1] === '' ? $names->reference($match[2]) : $names->fragment($match[2])), $value) ?? $value;
+            $result .= substr($html, $at, $attribute['offset'] - $at) . $new;
+            $at = $attribute['offset'] + strlen($value);
+        }
 
-        $layoutIds = self::values($layoutTags, 'id') + self::values($layoutTags, 'name', false);
-        $bodyIds = self::values($bodyTags, 'id') + self::values($bodyTags, 'name', false);
-        $renamed = self::renamed($layoutIds, $bodyIds, $marker);
+        // A host renderer can write the prefix outside of an attribute.
+        return str_replace($marker, '', $result . substr($html, $at));
+    }
 
-        return preg_replace_callback(
-            '/(#?)' . $marker . '([^"\s]*)/',
-            static function (array $match) use ($renamed, $layoutIds, $bodyIds, $marker, $idPrefix): string {
-                [, $hash, $id] = $match;
-                $key = $hash !== '' && !isset($layoutIds[$marker . $id]) ? rawurldecode($id) : $id;
-                if (isset($renamed[$key])) {
-                    return $hash . $renamed[$key];
-                }
-                // An id read from the contents of the body has the configured prefix already.
-                $rest = substr($id, strlen($idPrefix));
-                $isBodyId = !isset($layoutIds[$marker . $key]) && !isset($bodyIds[$key]) && isset($bodyIds[rawurldecode($rest)]);
+    private function reference(string $value): string
+    {
+        $id = HtmlAttributes::decode($value);
 
-                return $hash . ($hash !== '' && $isBodyId ? $rest : $id);
-            },
-            $html,
-        ) ?? $html;
+        return (isset($this->own[$id]) && isset($this->body[$id]) ? $this->rename : '') . $value;
     }
 
     /**
-     * The new names of the marked values that the body has too.
-     *
-     * @param array<array-key, true> $layout
-     * @param array<array-key, true> $body
-     * @param string $marker
-     *
-     * @return array<array-key, string>
+     * The target of a link. As in a browser, an id that is equal to the fragment comes before one that is equal to it
+     * once it is decoded.
      */
-    private static function renamed(array $layout, array $body, string $marker): array
+    private function fragment(string $value): string
     {
-        $repeated = [];
-        $used = $body;
-        foreach (array_keys($layout) as $value) {
-            $value = (string)$value;
-            $own = str_starts_with($value, $marker) ? substr($value, strlen($marker)) : null;
-            $used[$own ?? $value] = true;
-            if ($own !== null && isset($body[$own])) {
-                $repeated[] = $own;
+        $literal = HtmlAttributes::decode($value);
+        foreach ([$literal, rawurldecode($literal)] as $id) {
+            if (isset($this->own[$id])) {
+                return (isset($this->body[$id]) ? $this->rename : '') . $value;
+            }
+            if (isset($this->raw[$id]) || isset($this->body[$id])) {
+                return $value;
             }
         }
-        $try = 1;
-        do {
-            $prefix = 'layout-' . ($try === 1 ? '' : $try . '-');
-            $names = array_map(static fn (string $value): string => $prefix . $value, $repeated);
-            $try++;
-        } while (array_intersect_key(array_flip($names), $used) !== []);
+        // An id read from the contents of the body has the configured prefix already.
+        $rest = substr($literal, strlen($this->idPrefix));
 
-        return array_combine($repeated, $names);
-    }
-
-    private static function tags(string $html): string
-    {
-        preg_match_all('/<[a-z][^<>]*+>/i', $html, $tags);
-
-        return implode('', $tags[0]);
+        return isset($this->body[$rest]) || isset($this->body[rawurldecode($rest)]) ? substr($value, strlen($this->idPrefix)) : $value;
     }
 
     /**
-     * @param string $tags
-     * @param string $attribute
-     * @param bool|null $inputs Whether to read only inputs, or everything else; null reads every tag.
+     * The fragment ids and the names of input groups, first those without the marker, then those with it.
      *
-     * @return array<array-key, true>
+     * @param string $html
+     * @param string|null $marker
+     * @param array<array{element: string, name: string, value: string, offset: int}> $marked Gets the attributes that hold the marker.
+     *
+     * @return array{array<array-key, true>, array<array-key, true>, array<array-key, true>, array<array-key, true>}
      */
-    private static function values(string $tags, string $attribute, ?bool $inputs = null): array
+    private static function names(string $html, ?string $marker = null, array &$marked = []): array
     {
-        $element = match ($inputs) {
-            null => '<',
-            true => '<(?=input\b)',
-            false => '<(?!input\b)',
-        };
-        preg_match_all('/' . $element . '[^<>]*?\s' . $attribute . '\s*=\s*(?|"([^"]*)"|\'([^\']*)\'|([^\s"\'>]++))/i', $tags, $matches);
+        $names = [[], [], [], []];
+        foreach (HtmlAttributes::read($html) as $attribute) {
+            $value = $attribute['value'];
+            if ($marker !== null && str_contains($value, $marker)) {
+                $marked[] = $attribute;
+            }
+            $isGroup = self::isGroup($attribute);
+            if (!$isGroup && $attribute['name'] !== 'id' && ($attribute['name'] !== 'name' || $attribute['element'] !== 'a')) {
+                continue;
+            }
+            $own = $marker !== null && str_starts_with($value, $marker);
+            $name = HtmlAttributes::decode($own ? substr($value, strlen($marker)) : $value);
+            // An empty one names nothing.
+            if ($name !== '') {
+                $names[($own ? 2 : 0) + ($isGroup ? 1 : 0)][$name] = true;
+            }
+        }
 
-        return array_fill_keys($matches[1], true);
+        return $names;
+    }
+
+    /**
+     * @param array{element: string, name: string, value: string, offset: int} $attribute
+     */
+    private static function isGroup(array $attribute): bool
+    {
+        return $attribute['name'] === 'name' && $attribute['element'] === 'input';
+    }
+
+    /**
+     * A prefix that no id in use starts with.
+     *
+     * @param array<array-key, true> $used
+     */
+    private static function freePrefix(array $used): string
+    {
+        $taken = [];
+        foreach (array_keys($used) as $id) {
+            if (preg_match('/^layout-(?:([1-9]\d*)-)?/', (string)$id, $match) === 1) {
+                $taken[1] = true;
+                $taken[$match[1] ?? 1] = true;
+            }
+        }
+        $number = 1;
+        while (isset($taken[$number])) {
+            $number++;
+        }
+
+        return 'layout-' . ($number === 1 ? '' : $number . '-');
     }
 }

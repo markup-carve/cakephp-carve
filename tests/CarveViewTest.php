@@ -233,7 +233,7 @@ class CarveViewTest extends TestCase
             ],
             'encoded link' => [
                 "[go](#%C3%9Cber)\n\n{{content}}\n\n= Über\n", "= Über\n", [],
-                ['Über', 'layout-Über'], ['layout-Über'],
+                ['Über', 'layout-Über'], ['layout-%C3%9Cber'],
             ],
             'numeric id' => [
                 "[go](#5)\n\n{{content}}\n\n{#5}\nx\n", "{#5}\ny\n", [],
@@ -248,5 +248,69 @@ class CarveViewTest extends TestCase
 
         self::assertStringContainsString('name="tabs-1"', $html);
         self::assertStringContainsString('<section id="tabs-1">', $html);
+    }
+
+    /**
+     * @param string $layout
+     * @param string $body
+     * @param string $expected
+     * @param string $idPrefix
+     */
+    #[DataProvider('unusualLayoutIds')]
+    public function testUnusualLayoutIds(string $layout, string $body, string $expected, string $idPrefix = ''): void
+    {
+        self::assertSame($expected, $this->view($layout, $body, ['rawHtml' => true, 'sections' => false, 'idPrefix' => $idPrefix]));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3?: string}>
+     */
+    public static function unusualLayoutIds(): array
+    {
+        $raw = static fn (string $html): string => '`' . $html . "`{=html}\n";
+        $layout = "[go](#Trip)\n\n{{content}}\n\n= Trip\n";
+        $renamed = static fn (string $html): string => "<p><a href=\"#layout-Trip\">go</a></p>\n<p>" . $html . "</p>\n<h1 id=\"layout-Trip\">Trip</h1>";
+        $kept = static fn (string $html): string => "<p><a href=\"#Trip\">go</a></p>\n<p>" . $html . "</p>\n<h1 id=\"Trip\">Trip</h1>";
+
+        $quoted = '<i title="set id=else > now" id="Trip"></i>';
+        $upper = "<I data-id=x ID = 'Trip'></I>";
+        $twice = '<i id=One id=Trip></i>';
+        $controls = '<select name=Trip></select><textarea name="Trip"><i id="Trip"></textarea>';
+        $anchor = '<a name=Trip></a>';
+        $comment = '<!-- <i id="Trip"> -->';
+        $script = '<script>"<i id=\'Trip\'>"</script>';
+        $ampersand = "<i id='A&#38;B'></i>";
+        $encoded = '<i id="%54rip"></i><i id="Trip"></i>';
+
+        return [
+            'attribute text in a quoted value' => [$layout, $raw($quoted), $renamed($quoted)],
+            'upper case and blanks' => [$layout, $raw($upper), $renamed($upper)],
+            'second id of a tag' => [$layout, $raw($twice), $kept($twice)],
+            'control names' => [$layout, $raw($controls), $kept($controls)],
+            'named anchor' => [$layout, $raw($anchor), $renamed($anchor)],
+            'comment' => [$layout, $raw($comment), $kept($comment)],
+            'script' => [$layout, $raw($script), $kept($script)],
+            'attribute text in the layout' => [
+                "[x](url \"set id=else\"){#Trip} [go](#Trip)\n\n{{content}}\n", "= Trip\n",
+                "<p><a href=\"url\" title=\"set id=else\" id=\"layout-Trip\">x</a> <a href=\"#layout-Trip\">go</a></p>\n<h1 id=\"Trip\">Trip</h1>",
+            ],
+            'ampersand' => [
+                "{id=\"A&B\"}\n[go](#A%26B) [go](#A&B)\n\n{{content}}\n", $raw($ampersand),
+                '<p id="layout-A&amp;B"><a href="#layout-A%26B">go</a> <a href="#layout-A&amp;B">go</a></p>' . "\n<p>" . $ampersand . '</p>',
+            ],
+            'link to an id of the body that looks encoded' => [
+                "[go](#%54rip)\n\n{{content}}\n\n= Trip\n", $raw($encoded),
+                "<p><a href=\"#%54rip\">go</a></p>\n<p>" . $encoded . "</p>\n<h1 id=\"layout-Trip\">Trip</h1>",
+            ],
+            'link to a raw id of the layout that looks encoded' => [
+                "`<i id=\"%54rip\"></i>`{=html} [go](#%54rip)\n\n{{content}}\n\n= Trip\n", "= Trip\n",
+                "<p><i id=\"%54rip\"></i> <a href=\"#%54rip\">go</a></p>\n<h1 id=\"Trip\">Trip</h1>\n<h1 id=\"layout-Trip\">Trip</h1>",
+            ],
+            'raw id of the layout with the prefix' => [
+                "`<i id=\"p-Trip\"></i>`{=html} [go](#Trip)\n\n{{content}}\n", $raw('<i id="Trip"></i>'),
+                "<p><i id=\"p-Trip\"></i> <a href=\"#p-Trip\">go</a></p>\n<p><i id=\"Trip\"></i></p>",
+                'p-',
+            ],
+        ];
     }
 }
