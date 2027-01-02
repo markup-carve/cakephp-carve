@@ -251,9 +251,17 @@ test('a reset that cannot load does not bring back the pending edit', async () =
   console.error = () => {};
   textarea.form.reset();
   await wait(200);
-  console.error = error;
   assert.equal(textarea.value, 'Loaded.\n');
   assert.equal(textarea.hidden, false);
+  control.setMode('visual');
+  assert.equal(textarea.hidden, false);
+  delete control.editor.commands;
+  console.error = error;
+  control.setMode('visual');
+  assert.equal(control.editor.getText(), 'Loaded.');
+  control.editor.commands.insertContent('x');
+  control.flush();
+  assert.equal(textarea.value.includes('*'), false);
 });
 
 test('the length error goes away with the text, and the application keeps its own', () => {
@@ -280,4 +288,24 @@ test('the length error goes away with the text, and the application keeps its ow
   control.editor.commands.undo();
   control.flush();
   assert.equal(textarea.validationMessage, 'Mine');
+});
+
+test('a length error survives a lock and goes away afterwards', async () => {
+  const textarea = field('One.\n', 'maxlength="8"');
+  // Browsers show no message for a field that is barred from validation.
+  const message = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textarea), 'validationMessage');
+  Object.defineProperty(textarea, 'validationMessage', { get() { return this.readOnly ? '' : message.get.call(this); } });
+  Object.defineProperty(textarea, 'willValidate', { get() { return !this.readOnly; } });
+  const control = mount(textarea);
+  control.editor.commands.insertContent('12345678');
+  control.flush();
+  textarea.readOnly = true;
+  await wait(20);
+  textarea.form.dispatchEvent(new Event('click', { bubbles: true }));
+  textarea.readOnly = false;
+  await wait(20);
+  assert.equal(textarea.validity.customError, true);
+  control.editor.commands.undo();
+  control.flush();
+  assert.equal(textarea.validity.customError, false);
 });

@@ -155,7 +155,8 @@ export function mount(textarea, options = readOptions(textarea)) {
 
   /** Leaves an error alone that the application set. */
   function setLengthError(message) {
-    const foreign = textarea.validity.customError && textarea.validationMessage !== lengthError;
+    // A locked field has no readable message, so nobody can tell whose error it is.
+    const foreign = textarea.willValidate && textarea.validity.customError && textarea.validationMessage !== lengthError;
     if (!foreign && (message || lengthError)) textarea.setCustomValidity(message);
     lengthError = foreign ? '' : message;
   }
@@ -176,6 +177,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     // A pending edit belongs to the text that is replaced, also when loading fails.
     clearTimeout(timer);
     timer = null;
+    current = null;
     editor.commands.setCarveContent(load(source), { emitUpdate: false });
     loaded = source;
     current = source;
@@ -253,6 +255,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     flush();
     editor.setEditable(!locked(), false);
     toolbar.show(mode === 'visual' && !locked());
+    checkLength();
   });
   for (let element = textarea; element; element = element.parentElement?.closest('fieldset')) {
     locks.observe(element, { attributes: true, attributeFilter: ['disabled', 'readonly'] });
