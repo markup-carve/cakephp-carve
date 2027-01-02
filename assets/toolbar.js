@@ -29,40 +29,40 @@ const BUTTONS = {
   redo: { icon: svg('<path d="m10.5 3 3 3-3 3M13.5 6H6a3.5 3.5 0 0 0 0 7h3"/>'), run: chain => chain.redo() },
 };
 
-/** Whether Carve can spell the merged cell. */
-function canMerge(state) {
-  // `mergeCells` knows the cells that reach out of the selection.
-  if (!(state.selection instanceof CellSelection) || !mergeCells(state)) return false;
-  const { left, right, top, bottom, table } = selectedRect(state);
-  if (bottom - top === 1) return true;
-  // A block of rows and columns would lose its rows on save (carve#8906), and no cell reaches from the head into the body.
-  const rows = table.children;
-  const firstBodyRow = rows.findIndex(row => row.children.some(cell => cell.type.name !== 'tableHeader'));
-  const head = firstBodyRow === -1 ? rows.length : firstBodyRow;
-  const sections = new Set(rows.slice(top, bottom).map(row => row.attrs.carve?.$section).filter(section => section !== undefined));
-  return right - left === 1 && (top >= head || bottom <= head) && sections.size < 2;
-}
-
 /** Merge the selected cells. A Carve cell holds one line, so their texts stand side by side, not as paragraphs. */
-function mergeOnOneLine({ tr, state, dispatch }) {
-  if (!canMerge(state)) return false;
+function mergeOnOneLine(tr, state) {
   const { left, right, top, bottom } = selectedRect(state);
   const cells = [];
   state.selection.forEachCell((cell, pos) => cells.push({ cell, pos }));
-  if (cells.length < 2 || cells.some(({ cell }) => !cell.firstChild?.isTextblock)) return false;
-  if (!dispatch) return true;
   const [first, ...others] = cells;
   const line = cells.map(({ cell }) => cell.firstChild.content.content).filter(content => content.length)
     .flatMap((content, index) => index ? [state.schema.text(' '), ...content] : content);
   for (const { cell, pos } of others.reverse()) tr.delete(pos, pos + cell.nodeSize);
   tr.replaceWith(first.pos + 2, first.pos + 2 + first.cell.firstChild.content.size, line);
   tr.setNodeMarkup(first.pos, null, { ...first.cell.attrs, colspan: right - left, rowspan: bottom - top, colwidth: null });
-  tr.setSelection(CellSelection.create(tr.doc, first.pos));
-  return true;
+  return tr.setSelection(CellSelection.create(tr.doc, first.pos));
 }
 
+const spans = table => JSON.stringify(table.content.map(row => (row.content ?? []).map(({ attrs }) => `${attrs.colspan ?? 1}x${attrs.rowspan ?? 1}`).filter(span => span !== '1x1')));
+
+/** Merge when the cells are still merged after saving: Carve has no spelling for some, such as head and body (carve#8906). */
+const mergeKept = reread => ({ editor, tr, dispatch }) => {
+  const { state } = editor;
+  // `mergeCells` knows the cells that reach out of the selection.
+  if (!(state.selection instanceof CellSelection) || !mergeCells(state)) return false;
+  let plain = true;
+  state.selection.forEachCell(cell => { plain &&= cell.childCount === 1 && cell.firstChild.isTextblock; });
+  if (!plain) return false;
+  const trial = mergeOnOneLine(state.tr, state);
+  const table = trial.doc.resolve(trial.selection.from).node(-2).toJSON();
+  const saved = reread(table);
+  if (!saved || spans(saved) !== spans(table)) return false;
+  if (dispatch) mergeOnOneLine(tr, state);
+  return true;
+};
+
 const TABLE_BUTTONS = {
-  mergeCells: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 8h2.5M11.5 8H9M6 6.5 7.5 8 6 9.5M10 6.5 8.5 8l1.5 1.5"/>'), run: chain => chain.command(mergeOnOneLine) },
+  mergeCells: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 8h2.5M11.5 8H9M6 6.5 7.5 8 6 9.5M10 6.5 8.5 8l1.5 1.5"/>'), run: (chain, reread) => chain.command(mergeKept(reread)) },
   splitCell: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 3v10M6.5 8h-2M9.5 8h2"/>'), run: chain => chain.splitCell() },
   addRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M8 10v4M6 12h4"/>'), run: chain => chain.addRowAfter() },
   deleteRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M6 12h4"/>'), run: chain => chain.deleteRow() },
@@ -101,7 +101,7 @@ export function blockCommands({ items, labels, open }, query) {
   return [...headings, ...blocks].filter(({ label }) => label.toLocaleLowerCase().includes(wanted));
 }
 
-export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on, allowed, say, upload = false }) {
+export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on, allowed, say, reread, upload = false }) {
   const element = document.createElement('div');
   element.className = 'carve-editor-toolbar';
   element.setAttribute('role', 'toolbar');
@@ -131,11 +131,11 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
         opened === definition.panel ? closePanel(true) : openPanel(definition.panel);
       } else {
         closePanel();
-        definition.run(editor.chain().focus()).run();
+        definition.run(editor.chain().focus(), reread).run();
       }
     });
     if (definition.active) refreshers.push(() => control.setAttribute('aria-pressed', String(editor.isActive(definition.active))));
-    if (definition.run) refreshers.push(() => { control.disabled = !definition.active && !definition.run(editor.can().chain()).run(); });
+    if (definition.run) refreshers.push(() => { control.disabled = !definition.active && !definition.run(editor.can().chain(), reread).run(); });
     parent.append(control);
   };
   const select = (name, entries, read, write, parent) => {

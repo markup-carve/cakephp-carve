@@ -31,12 +31,19 @@ export const CarveUpload = Extension.create({
       uploadImages: (files, at = null) => ({ editor, state, dispatch }) => {
         if (!this.options.send || !files.length || !editor.isEditable) return false;
         const place = at ?? state.selection.to;
+        if (!dispatch) return true;
+        this.storage.pending += files.length;
         // After this command's own transaction.
-        if (dispatch) queueMicrotask(() => {
+        queueMicrotask(() => {
           // Images of one batch go in by the order of the files, not of the answers.
           let previous = null;
           for (const file of files) previous = this.storage.start(file, place, previous);
         });
+        return true;
+      },
+      /** The images of running uploads belong to a text that is replaced. */
+      dropUploads: () => ({ tr, dispatch }) => {
+        if (dispatch) tr.setMeta(key, { clear: true });
         return true;
       },
     };
@@ -45,7 +52,7 @@ export const CarveUpload = Extension.create({
     const { editor, options, storage } = this;
     storage.start = async (file, at, previous) => {
       const id = {};
-      storage.pending++;
+      if (editor.isDestroyed) return;
       editor.view.dispatch(editor.state.tr.setMeta(key, { add: { id, at, name: file.name } }));
       let answer = null;
       try {
@@ -80,7 +87,8 @@ export const CarveUpload = Extension.create({
       state: {
         init: () => DecorationSet.empty,
         apply(tr, set) {
-          const { add, remove } = tr.getMeta(key) ?? {};
+          const { add, remove, clear } = tr.getMeta(key) ?? {};
+          if (clear) return DecorationSet.empty;
           const mapped = set.map(tr.mapping, tr.doc);
           if (add) return mapped.add(tr.doc, [Decoration.widget(Math.min(add.at, tr.doc.content.size), marker(add.name), { id: add.id })]);
           return remove ? mapped.remove(mapped.find(undefined, undefined, spec => spec.id === remove)) : mapped;

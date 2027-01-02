@@ -146,15 +146,18 @@ export const CarveSuggest = Extension.create({
           },
         },
         handleKeyDown(view, event) {
+          if (event.key === 'Escape' && found && !event.isComposing) {
+            dismissed = found.from;
+            close();
+            event.preventDefault();
+            return true;
+          }
           if (!items.length || event.isComposing) return false;
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             index = (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
             highlight();
           } else if (event.key === 'Enter' || event.key === 'Tab') {
             choose(index);
-          } else if (event.key === 'Escape') {
-            dismissed = found.from;
-            close();
           } else {
             return false;
           }

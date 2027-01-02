@@ -175,6 +175,8 @@ test('cells do not merge through a wider cell, or from the head into the body', 
   assert.equal(grid('| a | b | c |\n| d | < | e |\n| f | g | h |\n', 0, 5), true);
   assert.equal(grid('|= F |= S |\n| a | b |\n', 0, 2), true);
   assert.equal(grid('|= F |= S |\n| a | b |\n| c | d |\n', 2, 4), false);
+  assert.equal(grid('{header-rows=2}\n|= F |= S |\n| a |= b |\n| c | d |\n', 1, 3), false);
+  assert.equal(grid('{header-rows=2}\n|= F |= S |\n| a |= b |\n| c | d |\n', 3, 5), true);
 });
 
 const png = name => new File(['x'], name, { type: 'image/png' });
@@ -205,6 +207,8 @@ test('images of one batch keep the order of the files, and the cursor stays', as
 test('the source view waits for an upload', async () => {
   const [control, answers] = uploads('One.\n');
   control.editor.commands.uploadImages([png('a.png')]);
+  control.setMode('source');
+  assert.equal(control.textarea.hidden, true);
   await wait(5);
   control.setMode('source');
   assert.equal(control.textarea.hidden, true);
@@ -242,4 +246,23 @@ test('the match count follows the document', () => {
   assert.match(output.textContent, /\/ 2$/);
   control.editor.commands.insertContentAt(1, 'a ');
   assert.match(output.textContent, /\/ 3$/);
+});
+
+test('a reset that cannot load shows the source and drops the running upload', async () => {
+  const [control, answers] = uploads('One.\n');
+  control.editor.commands.insertContentAt(1, 'Edit ');
+  control.editor.commands.uploadImages([png('a.png')]);
+  await wait(5);
+  const { commands } = control.editor.commandManager;
+  Object.defineProperty(control.editor, 'commands', { configurable: true, value: { ...commands, setCarveContent: () => { throw new Error('no'); } } });
+  const { error } = console;
+  console.error = () => {};
+  control.textarea.form.reset();
+  await wait(10);
+  console.error = error;
+  delete control.editor.commands;
+  assert.equal(control.textarea.hidden, false);
+  answers['a.png']();
+  await wait(200);
+  assert.equal(control.textarea.value, 'One.\n');
 });

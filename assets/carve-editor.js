@@ -140,6 +140,15 @@ export function mount(textarea, options = readOptions(textarea)) {
     ...(options.tagUrl && { '#': names('#', options.tagUrl) }),
   };
 
+  /** A table as it is after saving and loading, or null when Carve cannot store it. */
+  const reread = table => {
+    try {
+      return load(serializeToCarve({ type: 'doc', content: [table] }, { engine })).content.find(node => node.type === 'table') ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   const editor = new Editor({
     element: surface,
     // A trailing paragraph would be an edit nobody made.
@@ -182,7 +191,7 @@ export function mount(textarea, options = readOptions(textarea)) {
       timer = setTimeout(flush, WRITE_DELAY);
     },
   });
-  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on, allowed, say, upload: Boolean(options.uploadUrl) });
+  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on, allowed, say, reread, upload: Boolean(options.uploadUrl) });
   const bar = document.createElement('div');
   bar.className = 'carve-editor-bar';
   bar.append(toolbar.element, tabs);
@@ -246,6 +255,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     clearTimeout(timer);
     timer = null;
     current = null;
+    editor.commands.dropUploads();
     editor.commands.setCarveContent(load(source), { emitUpdate: false });
     loaded = source;
     current = source;
@@ -260,11 +270,11 @@ export function mount(textarea, options = readOptions(textarea)) {
     say(labels.unreadable);
   }
 
-  function setMode(next, focus = false) {
+  function setMode(next, focus = false, force = false) {
     if (next === mode) return;
     if (next === 'source') {
       // The image goes into the visual document, which would then replace what is typed in the source.
-      if (editor.storage.carveUpload.pending) {
+      if (editor.storage.carveUpload.pending && !force) {
         say(labels.uploadPending);
         return;
       }
@@ -327,7 +337,7 @@ export function mount(textarea, options = readOptions(textarea)) {
         reload();
         say('');
       } catch (error) {
-        setMode('source');
+        setMode('source', false, true);
         unreadable(error);
       }
     }));
@@ -391,7 +401,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     textarea,
     flush,
     reload,
-    setMode,
+    setMode: (next, focus) => setMode(next, focus),
     destroy() {
       flush();
       clearTimeout(noticeTimer);
