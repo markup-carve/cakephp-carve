@@ -346,4 +346,68 @@ class CarveRenderedDocumentTest extends TestCase
         Configure::write($config);
         self::assertSame('<p>Hello</p>', (new CarveRenderer())->toHtml('Hello'));
     }
+
+    /**
+     * @param array<string, string> $request
+     */
+    public static function resolvePerson(array $request): string
+    {
+        return '/' . self::$text . '/' . $request['name'];
+    }
+
+    public function testResolverAnswersAreNotCached(): void
+    {
+        foreach (
+            [
+                ['{{ part.crv }}', ['includeResolver' => self::class . '::resolvePart']],
+                ['{{ part.crv }}', ['includeResolver' => [self::class, 'resolvePart']]],
+                ['@Ada', ['social' => ['resolveMention' => self::class . '::resolvePerson']]],
+                ['#Ada', ['social' => ['resolveTag' => [self::class, 'resolvePerson']]]],
+            ] as [$source, $options]
+        ) {
+            foreach ([[], ['version' => '1']] as $cache) {
+                $renderer = new CarveRenderer($options + ['cache' => ['config' => 'default'] + $cache]);
+                foreach (['Monday', 'Tuesday'] as $day) {
+                    self::$text = $day;
+                    self::assertStringContainsString($day, $renderer->toHtml($source));
+                }
+            }
+        }
+    }
+
+    public function testMarkdownRoundtripKeepsAdmonitions(): void
+    {
+        $source = "::: note\nBring water.\n:::\n";
+        $renderer = new CarveRenderer(['roundtrip' => true]);
+        $markdown = $renderer->toMarkdown($source);
+
+        self::assertSame("<!-- carve: ::: note -->\nBring water.\n\n<!-- carve: ::: -->\n", $markdown);
+        self::assertSame($source, $renderer->import($markdown, 'gfm')->value);
+        self::assertSame((new CarveRenderer())->toText($source), $renderer->toText($source));
+        self::assertSame((new CarveRenderer())->toAnsi($source), $renderer->toAnsi($source));
+    }
+
+    public function testRelativeIncludeRootIsRefused(): void
+    {
+        $this->file('part.crv', 'On disk');
+        $path = $this->file('main.crv', "{{ part.crv }}\n");
+        $directory = (string)getcwd();
+        chdir(dirname($this->root));
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('includeRoot must be an absolute directory');
+            (new CarveRenderer(['includeRoot' => basename($this->root)]))->renderFile($path);
+        } finally {
+            chdir($directory);
+        }
+    }
+
+    public function testIdPrefix(): void
+    {
+        $result = (new CarveRenderer(['idPrefix' => 'a-']))->render("= Trip[^n]\n\n[^n]: Note.\n");
+
+        self::assertStringContainsString('<section id="a-Trip">', $result->html());
+        self::assertStringContainsString('href="#a-fn1"', $result->html());
+        self::assertSame('a-Trip', $result->toc()[0]['id']);
+    }
 }

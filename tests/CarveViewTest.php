@@ -147,4 +147,48 @@ class CarveViewTest extends TestCase
             $this->view("= A\n\n{{content}}\n", "= B\n", ['preset' => 'comment', 'serialize' => ['x']]),
         );
     }
+
+    public function testLayoutIdsDoNotRepeatTheIdsOfTheBody(): void
+    {
+        $html = $this->view("Trip[^b]\n\n{{content}}\n\n[^b]: June.\n", "Walk[^a]\n\n[^a]: Pier.\n");
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['layout-fnref1', 'fnref1', 'fn1', 'layout-fn1'], $ids[1]);
+        preg_match_all('/\shref="#([^"]*)"/', $html, $links);
+        self::assertSame(['layout-fn1', 'fn1', 'fnref1', 'layout-fnref1'], $links[1]);
+    }
+
+    public function testOnlyRepeatedLayoutIdsChange(): void
+    {
+        $html = $this->view(
+            "{#top}\n= Top\n\n[a](#top) </#Über> [b](#Trip) [c](#Walk) </#Trip>\n\n{{content}}\n\n= Trip\n\n= Über\n\n{#layout-Trip}\nx\n",
+            "= Trip\n\n== Walk\n\n[d](#Trip)\n\n== Über\n",
+        );
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['top', 'Trip', 'Walk', 'Über', 'layout-2-Trip', 'layout-2-Über', 'layout-Trip'], $ids[1]);
+        preg_match_all('/\shref="#([^"]*)"/', $html, $links);
+        self::assertSame(['top', 'layout-2-Über', 'layout-2-Trip', 'Walk', 'layout-2-Trip', 'Trip'], $links[1]);
+    }
+
+    public function testLayoutKeepsTheConfiguredIdPrefix(): void
+    {
+        $html = $this->view("= Trip\n\n{{content}}\n", "= Trip\n", ['idPrefix' => 'p-']);
+
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(['layout-p-Trip', 'p-Trip'], $ids[1]);
+    }
+
+    public function testLayoutTabsAreAGroupOfTheirOwn(): void
+    {
+        $tabs = ":::: tabs\n::: tab \"A\"\na\n:::\n::: tab \"B\"\nb\n:::\n::::\n";
+        $html = $this->view($tabs . "\n{{content}}\n", $tabs, ['extensions' => ['tabs']]);
+
+        preg_match_all('/<input\b[^>]*\sname="([^"]*)"/', $html, $names);
+        self::assertCount(4, $names[1]);
+        self::assertCount(2, array_unique($names[1]));
+        preg_match_all('/\sid="([^"]*)"/', $html, $ids);
+        self::assertSame(array_unique($ids[1]), $ids[1]);
+        self::assertStringNotContainsString('carvecontent', $html);
+    }
 }

@@ -299,4 +299,14 @@ final class ExtensionConfigTest extends TestCase
         $dataId = new CarveRenderer(['extensions' => [['type' => 'default_attributes', 'defaults' => ['heading' => ['data-id' => 'wrong']]]]]);
         self::assertSame('Real', $dataId->render("# Real\n")->toc()[0]['id']);
     }
+
+    public function testBuildTimeTocRendererIsUsedInStaticMode(): void
+    {
+        $toc = Name::TableOfContents->create([])->definitions()[0]
+            ->withBuildTimeRenderer(static fn (): Element => new Element('nav', [], [new Text('Static')]));
+        foreach ([RenderMode::Static, 'static'] as $mode) {
+            self::assertStringContainsString('<nav>Static</nav>', (new CarveRenderer(['mode' => $mode, 'extensions' => [$toc]]))->toHtml('= A'));
+        }
+        self::assertStringContainsString('<nav class="toc"', (new CarveRenderer(['extensions' => [$toc]]))->toHtml('= A'));
+    }
 }
