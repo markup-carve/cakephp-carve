@@ -308,4 +308,13 @@ test('a length error survives a lock and goes away afterwards', async () => {
   control.editor.commands.undo();
   control.flush();
   assert.equal(textarea.validity.customError, false);
+
+  control.editor.commands.redo();
+  control.flush();
+  textarea.setCustomValidity('Mine');
+  textarea.readOnly = true;
+  await wait(20);
+  textarea.readOnly = false;
+  await wait(20);
+  assert.equal(textarea.validationMessage, 'Mine');
 });

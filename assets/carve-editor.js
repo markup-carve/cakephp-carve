@@ -155,8 +155,9 @@ export function mount(textarea, options = readOptions(textarea)) {
 
   /** Leaves an error alone that the application set. */
   function setLengthError(message) {
-    // A locked field has no readable message, so nobody can tell whose error it is.
-    const foreign = textarea.willValidate && textarea.validity.customError && textarea.validationMessage !== lengthError;
+    // A locked field shows no message, so whose error it has is unknown until it is unlocked and checked again.
+    if (textarea.willValidate === false) return;
+    const foreign = textarea.validity.customError && textarea.validationMessage !== lengthError;
     if (!foreign && (message || lengthError)) textarea.setCustomValidity(message);
     lengthError = foreign ? '' : message;
   }
