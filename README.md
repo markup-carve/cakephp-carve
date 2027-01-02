@@ -33,12 +33,19 @@ $styleFindings = (new CarveRenderer(['rules' => ['heading-marker-mixed' => 'on']
 $imported = $carve->import('<p>Hello</p>', 'html');
 ```
 
+A form field with the visual editor, in a template:
+
+```php
+<?= $this->CarveEditor->control('body') ?>
+```
+
 ## Documentation
 
 - [CakePHP Carve documentation](https://markup-carve.github.io/cakephp-carve/)
 - [Carve documentation](https://markup-carve.github.io/carve/)
 - [Rendering and options](https://markup-carve.github.io/cakephp-carve/guide/rendering-and-options)
 - [Views and helper](https://markup-carve.github.io/cakephp-carve/guide/views-and-helper)
+- [Visual editor](https://markup-carve.github.io/cakephp-carve/guide/visual-editor)
 - [Extensions](https://markup-carve.github.io/cakephp-carve/guide/extensions)
 - [Commands](https://markup-carve.github.io/cakephp-carve/guide/commands)
 - [Configuration](https://markup-carve.github.io/cakephp-carve/guide/configuration)

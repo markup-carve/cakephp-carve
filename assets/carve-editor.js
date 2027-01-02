@@ -1,0 +1,248 @@
+/**
+ * Visual editor for a textarea that holds Carve source.
+ *
+ * The textarea stays the form field: an edit writes Carve into it, and text nobody edited is
+ * submitted exactly as it was loaded. Nothing in here may carry a `name`, or it would be submitted
+ * and CakePHP's form protection would reject the request.
+ */
+import { Editor } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
+import { AST_VERSION, CarveWriteError, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '@markup-carve/carve';
+import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
+import { createToolbar } from './toolbar.js';
+import { resolveLabels } from './labels.js';
+
+const engine = { AST_VERSION, parse, parseWithLayout, treesEqual, write };
+const WRITE_DELAY = 150;
+const mounted = new WeakMap();
+let count = 0;
+
+/** Carve source for an editor document; `losses` takes what the source could not hold. */
+function toCarve(json, source, losses) {
+  try {
+    return serializeToCarve(json, { engine, source });
+  } catch (error) {
+    if (!(error instanceof CarveWriteError)) throw error;
+    const written = writeWithDiagnostics(proseMirrorToTree(json));
+    losses.push(...written.diagnostics);
+    return written.source;
+  }
+}
+
+function readOptions(textarea) {
+  const json = textarea.dataset.carveEditor;
+  return json ? JSON.parse(json) : {};
+}
+
+/**
+ * Put the editor in front of a textarea.
+ *
+ * @param {HTMLTextAreaElement} textarea
+ * @param {{ toolbar?: string[], labels?: Record<string, string>, mode?: 'visual' | 'source', urlPolicy?: object }} [options]
+ */
+export function mount(textarea, options = readOptions(textarea)) {
+  if (mounted.has(textarea)) return mounted.get(textarea);
+
+  const labels = resolveLabels(options.labels);
+  const id = `carve-editor-${++count}`;
+  const load = source => carveToProseMirror(source, { engine, ...(options.urlPolicy && { urlPolicy: options.urlPolicy }) });
+  const locked = () => textarea.matches(':disabled') || textarea.readOnly;
+  const abort = new AbortController();
+  const on = (target, type, listener, capture = false) => target.addEventListener(type, listener, { signal: abort.signal, capture });
+
+  const root = document.createElement('div');
+  root.className = 'carve-editor';
+  const tabs = document.createElement('div');
+  tabs.className = 'carve-editor-tabs';
+  tabs.setAttribute('role', 'group');
+  tabs.setAttribute('aria-label', labels.mode);
+  const modeButtons = Object.fromEntries(['visual', 'source'].map(mode => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = labels[mode];
+    button.dataset.mode = mode;
+    on(button, 'click', () => setMode(mode, true));
+    tabs.append(button);
+    return [mode, button];
+  }));
+  const surface = document.createElement('div');
+  surface.className = 'carve-editor-surface';
+  const notice = document.createElement('p');
+  notice.className = 'carve-editor-notice';
+  notice.id = `${id}-notice`;
+  notice.setAttribute('role', 'status');
+  textarea.before(root);
+
+  const fieldLabels = [...textarea.labels ?? []];
+  fieldLabels.forEach((label, index) => { label.id ||= `${id}-label-${index}`; });
+  const name = fieldLabels.length
+    ? { 'aria-labelledby': fieldLabels.map(label => label.id).join(' ') }
+    : { 'aria-label': textarea.getAttribute('aria-label') ?? labels.editor };
+  const describedBy = [textarea.getAttribute('aria-describedby'), notice.id].filter(Boolean).join(' ');
+
+  let loaded = textarea.value;
+  let current = loaded;
+  let mode = null;
+  let timer = null;
+  let noticeTimer = null;
+
+  const editor = new Editor({
+    element: surface,
+    // A trailing paragraph would be an edit nobody made.
+    extensions: [CarveKit.configure({ starterKit: { trailingNode: false }, link: { openOnClick: false } })],
+    content: load(loaded),
+    editable: !locked(),
+    injectNonce: document.querySelector('link[href*="carve-editor"]')?.nonce || undefined,
+    editorProps: {
+      attributes: {
+        class: 'carve-editor-content',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-describedby': describedBy,
+        ...(textarea.required && { 'aria-required': 'true' }),
+        ...(textarea.getAttribute('aria-invalid') && { 'aria-invalid': textarea.getAttribute('aria-invalid') }),
+        ...name,
+      },
+    },
+    onUpdate: () => {
+      say('');
+      clearTimeout(timer);
+      timer = setTimeout(flush, WRITE_DELAY);
+    },
+  });
+  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on });
+  const bar = document.createElement('div');
+  bar.className = 'carve-editor-bar';
+  bar.append(toolbar.element, tabs);
+  root.append(bar, toolbar.panel, surface, textarea, notice);
+
+  /** Write a pending edit to the textarea. */
+  function flush() {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    const losses = [];
+    current = toCarve(editor.getJSON(), loaded, losses);
+    // Not at once: a line that appears on mousedown moves the submit button from under the pointer.
+    if (losses.length) noticeTimer = setTimeout(() => say(`${labels.loss} ${losses.map(loss => loss.message).join(' ')}`), 300);
+    if (textarea.value === current) return;
+    textarea.value = current;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function say(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+  }
+
+  /** Show the textarea's text in the editor, with an undo history of its own. */
+  function reload() {
+    clearTimeout(timer);
+    timer = null;
+    loaded = textarea.value;
+    current = loaded;
+    editor.commands.setCarveContent(load(loaded), { emitUpdate: false });
+    const { doc, plugins } = editor.state;
+    editor.view.updateState(EditorState.create({ doc, plugins }));
+    toolbar.update();
+  }
+
+  function setMode(next, focus = false) {
+    if (next === mode) return;
+    if (next === 'source') {
+      flush();
+    } else if (textarea.value !== current) {
+      try {
+        reload();
+      } catch (error) {
+        // Source the editor cannot show stays in the textarea, where it can still be edited and saved.
+        console.error(error);
+        say(labels.unreadable);
+        return;
+      }
+    }
+    mode = next;
+    const visual = mode === 'visual';
+    root.dataset.mode = mode;
+    surface.hidden = !visual;
+    textarea.hidden = visual;
+    toolbar.show(visual && !locked());
+    for (const [key, button] of Object.entries(modeButtons)) button.setAttribute('aria-pressed', String(key === mode));
+    if (focus) visual ? editor.commands.focus() : textarea.focus();
+  }
+
+  for (const label of fieldLabels) {
+    on(label, 'click', event => {
+      if (mode !== 'visual' || event.target.closest('a, button, input, select')) return;
+      event.preventDefault();
+      editor.commands.focus();
+    });
+  }
+  // The browser cannot point at a hidden field, and would block the submit without a word.
+  on(textarea, 'invalid', event => {
+    if (mode !== 'visual') return;
+    event.preventDefault();
+    say(textarea.validationMessage);
+    editor.commands.focus();
+  });
+  on(root, 'focusout', flush);
+  if (textarea.form) {
+    // A click on the submit button validates before `submit` fires, so the field has to be current by then.
+    on(textarea.form, 'click', flush, true);
+    on(textarea.form, 'keydown', event => { if (event.key === 'Enter' && !surface.contains(event.target)) flush(); }, true);
+    on(textarea.form, 'submit', flush, true);
+    on(textarea.form, 'reset', () => setTimeout(() => {
+      if (!abort.signal.aborted) {
+        reload();
+        say('');
+      }
+    }));
+  }
+
+  setMode(options.mode === 'source' ? 'source' : 'visual');
+
+  const control = {
+    editor,
+    textarea,
+    flush,
+    reload,
+    setMode,
+    destroy() {
+      flush();
+      clearTimeout(noticeTimer);
+      abort.abort();
+      editor.destroy();
+      root.replaceWith(textarea);
+      textarea.hidden = false;
+      mounted.delete(textarea);
+    },
+  };
+  mounted.set(textarea, control);
+
+  return control;
+}
+
+/** Mount every `textarea[data-carve-editor]` below `scope`. A field that fails stays a plain textarea. */
+export function mountAll(scope = document) {
+  return [...scope.querySelectorAll('textarea[data-carve-editor]')].flatMap(textarea => {
+    const { parentNode, nextSibling } = textarea;
+    try {
+      return [mount(textarea)];
+    } catch (error) {
+      console.error(error);
+      const root = textarea.closest('.carve-editor') ?? textarea.previousElementSibling;
+      parentNode.insertBefore(textarea, nextSibling);
+      if (root?.matches('.carve-editor')) root.remove();
+      textarea.hidden = false;
+      return [];
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.CarveEditor = { mount, mountAll };
+  // A module runs after the document is parsed, unless an application loads it later by itself.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => mountAll());
+  else mountAll();
+}

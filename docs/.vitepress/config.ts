@@ -68,6 +68,7 @@ export default defineConfig({
             { text: 'Rendering and options', link: '/guide/rendering-and-options' },
             { text: 'Safe mode', link: '/guide/safe-mode' },
             { text: 'Views and helper', link: '/guide/views-and-helper' },
+            { text: 'Visual editor', link: '/guide/visual-editor' },
             { text: 'Validation', link: '/guide/validation' },
             { text: 'Behavior', link: '/guide/behavior' },
             { text: 'Commands', link: '/guide/commands' },

@@ -10,6 +10,7 @@
     <rule ref="PSR2.Classes.PropertyDeclaration.Underscore">
         <exclude-pattern>src/Model/Behavior/CarveBehavior.php</exclude-pattern>
         <exclude-pattern>src/View/CarveView.php</exclude-pattern>
+        <exclude-pattern>src/View/Helper/CarveEditorHelper.php</exclude-pattern>
         <exclude-pattern>src/View/Helper/CarveHelper.php</exclude-pattern>
     </rule>
     <rule ref="SlevomatCodingStandard.Functions.RequireTrailingCommaInDeclaration"/>
