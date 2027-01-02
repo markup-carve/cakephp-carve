@@ -48,7 +48,7 @@ const DEFAULT_LABELS = {
   upload: 'Upload',
   uploading: 'Uploading',
   uploadFailed: 'Upload failed:',
-  uploadPending: 'Wait until the upload is finished, then save again.',
+  uploadPending: 'Wait until the upload is finished.',
   suggestions: 'Suggestions',
   words: 'Words',
   characters: 'Characters',

@@ -64,6 +64,7 @@ export const CarveSuggest = Extension.create({
     };
     const choose = at => {
       const item = items[at];
+      if (!item) return;
       const range = { from: found.from, to: editor.state.selection.from };
       close();
       item.run(editor, range);
@@ -104,6 +105,8 @@ export const CarveSuggest = Extension.create({
         if (current === request) show(view, result);
       };
       clearTimeout(timer);
+      // The old answers stay in view until the new ones are here, but cannot be chosen.
+      items = [];
       if (next.trigger === '/') {
         answer(sources['/'](next.query));
         return;
@@ -125,7 +128,7 @@ export const CarveSuggest = Extension.create({
           if (!next) {
             dismissed = null;
             if (found) close();
-          } else if (dismissed !== next.from && !(found?.from === next.from && found.query === next.query)) {
+          } else if (dismissed !== next.from && !(found?.from === next.from && found.trigger === next.trigger && found.query === next.query)) {
             look(view, next);
           }
         },

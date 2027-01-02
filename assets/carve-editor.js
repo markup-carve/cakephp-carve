@@ -263,6 +263,11 @@ export function mount(textarea, options = readOptions(textarea)) {
   function setMode(next, focus = false) {
     if (next === mode) return;
     if (next === 'source') {
+      // The image goes into the visual document, which would then replace what is typed in the source.
+      if (editor.storage.carveUpload.pending) {
+        say(labels.uploadPending);
+        return;
+      }
       flush();
     } else if (textarea.value !== current) {
       try {
@@ -302,7 +307,7 @@ export function mount(textarea, options = readOptions(textarea)) {
   });
   on(root, 'focusout', flush);
   on(textarea, 'input', checkLength);
-  if (options.draft && !locked()) keepDraft(draftStore(options.draft));
+  if (options.draft) keepDraft(draftStore(options.draft));
   if (textarea.form) {
     // A click on the submit button validates before `submit` fires, so the field has to be current by then.
     on(textarea.form, 'click', beforeSubmit, true);
@@ -333,15 +338,21 @@ export function mount(textarea, options = readOptions(textarea)) {
     editor.setEditable(!locked(), false);
     toolbar.show(mode === 'visual' && !locked());
     checkLength();
+    lockOffer();
   });
   for (let element = textarea; element; element = element.parentElement?.closest('fieldset')) {
     locks.observe(element, { attributes: true, attributeFilter: ['disabled', 'readonly'] });
+  }
+
+  function lockOffer() {
+    for (const button of offer.children) button.disabled = locked();
   }
 
   /** Store edits under the draft's name. Until an older draft is restored or discarded, it is not overwritten. */
   function keepDraft(store) {
     const shown = textarea.value;
     const draft = store.read(shown);
+    const keep = () => textarea.value === shown ? store.drop() : store.write(textarea.value);
     const action = (label, run) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -362,14 +373,14 @@ export function mount(textarea, options = readOptions(textarea)) {
         textarea.dispatchEvent(new Event('input', { bubbles: true }));
         textarea.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      action(labels.draftDiscard, () => store.drop());
+      action(labels.draftDiscard, () => {
+        flush();
+        keep();
+      });
       offer.hidden = false;
+      lockOffer();
     }
-    on(textarea, 'input', () => {
-      if (!offer.hidden) return;
-      if (textarea.value === shown) store.drop();
-      else store.write(textarea.value);
-    });
+    on(textarea, 'input', () => { if (offer.hidden) keep(); });
   }
 
   showCount();

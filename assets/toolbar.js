@@ -1,5 +1,5 @@
 /** The editor's toolbar: one tab stop, arrow keys between its controls. */
-import { CellSelection, selectedRect } from '@tiptap/pm/tables';
+import { CellSelection, mergeCells, selectedRect } from '@tiptap/pm/tables';
 import { findState } from './find.js';
 
 const svg = body => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -29,16 +29,23 @@ const BUTTONS = {
   redo: { icon: svg('<path d="m10.5 3 3 3-3 3M13.5 6H6a3.5 3.5 0 0 0 0 7h3"/>'), run: chain => chain.redo() },
 };
 
-/** Carve joins cells in one direction; a block of rows and columns would lose its rows on save (carve#8906). */
-function mergesOneWay(state) {
-  if (!(state.selection instanceof CellSelection)) return false;
-  const { left, right, top, bottom } = selectedRect(state);
-  return right - left === 1 || bottom - top === 1;
+/** Whether Carve can spell the merged cell. */
+function canMerge(state) {
+  // `mergeCells` knows the cells that reach out of the selection.
+  if (!(state.selection instanceof CellSelection) || !mergeCells(state)) return false;
+  const { left, right, top, bottom, table } = selectedRect(state);
+  if (bottom - top === 1) return true;
+  // A block of rows and columns would lose its rows on save (carve#8906), and no cell reaches from the head into the body.
+  const rows = table.children;
+  const firstBodyRow = rows.findIndex(row => row.children.some(cell => cell.type.name !== 'tableHeader'));
+  const head = firstBodyRow === -1 ? rows.length : firstBodyRow;
+  const sections = new Set(rows.slice(top, bottom).map(row => row.attrs.carve?.$section).filter(section => section !== undefined));
+  return right - left === 1 && (top >= head || bottom <= head) && sections.size < 2;
 }
 
 /** Merge the selected cells. A Carve cell holds one line, so their texts stand side by side, not as paragraphs. */
 function mergeOnOneLine({ tr, state, dispatch }) {
-  if (!mergesOneWay(state)) return false;
+  if (!canMerge(state)) return false;
   const { left, right, top, bottom } = selectedRect(state);
   const cells = [];
   state.selection.forEachCell((cell, pos) => cells.push({ cell, pos }));
@@ -223,10 +230,12 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
     wrap.append(matchCase, labels.matchCase);
     const status = document.createElement('output');
     panel.append(wrap, status);
-    const report = () => {
+    const count = () => {
       const { matches, index } = findState(editor);
       status.textContent = query.value ? `${matches.length ? index + 1 : 0} / ${matches.length}` : '';
     };
+    // ProseMirror scrolls only for a focused editor, and the focus is in this panel.
+    const report = () => editor.view.dom.querySelector('.carve-find.is-current')?.scrollIntoView?.({ block: 'nearest' });
     const search = () => {
       editor.commands.setFind(query.value, matchCase.checked);
       report();
@@ -249,6 +258,8 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
     });
     action(labels.close, () => closePanel(true));
     applyPanel = event => step(event.shiftKey ? -1 : 1);
+    editor.on('transaction', count);
+    closing = () => editor.off('transaction', count);
     search();
     return query;
   }
@@ -303,10 +314,13 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
   }
 
   let applyPanel = null;
+  let closing = null;
   function closePanel(focus = false) {
     if (opened === null) return;
     element.querySelector(`[aria-controls][data-action="${opened}"]`)?.setAttribute('aria-expanded', 'false');
     if (opened === 'find') editor.commands.setFind('');
+    closing?.();
+    closing = null;
     opened = null;
     applyPanel = null;
     panel.hidden = true;

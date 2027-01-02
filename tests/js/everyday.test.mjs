@@ -162,3 +162,84 @@ test('cells merge in one direction only, with their texts on one line', () => {
   assert.deepEqual(merge(2, 3), ['|= F |= S |\n| a *b* | < |\n| | d |\n', '|= F |= S |\n| a *b* | |\n| | d |\n']);
   assert.deepEqual(merge(3, 5), ['|= F |= S |\n| a | *b* d |\n| | ^ |\n', '|= F |= S |\n| a | *b* d |\n| | |\n']);
 });
+
+const grid = (source, from, to) => {
+  const { editor } = open(source);
+  const cells = [];
+  editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos); });
+  editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[from], cells[to])));
+  return document.querySelector('[data-action="mergeCells"]').disabled;
+};
+
+test('cells do not merge through a wider cell, or from the head into the body', () => {
+  assert.equal(grid('| a | b | c |\n| d | < | e |\n| f | g | h |\n', 0, 5), true);
+  assert.equal(grid('|= F |= S |\n| a | b |\n', 0, 2), true);
+  assert.equal(grid('|= F |= S |\n| a | b |\n| c | d |\n', 2, 4), false);
+});
+
+const png = name => new File(['x'], name, { type: 'image/png' });
+
+function uploads(source) {
+  const answers = {};
+  globalThis.fetch = (url, init) => new Promise(resolve => {
+    const { name } = init.body.get('file');
+    answers[name] = () => resolve({ ok: true, json: async () => ({ url: `/${name}` }) });
+  });
+  return [open(source, { uploadUrl: '/upload' }), answers];
+}
+
+test('images of one batch keep the order of the files, and the cursor stays', async () => {
+  const [control, answers] = uploads('One.\n\nTwo.\n');
+  control.editor.commands.setTextSelection(8);
+  control.editor.commands.uploadImages([png('a.png'), png('b.png')], 5);
+  await wait(5);
+  answers['b.png']();
+  await wait(5);
+  answers['a.png']();
+  await wait(5);
+  control.editor.commands.insertContent('x');
+  control.flush();
+  assert.equal(control.textarea.value, 'One.![a](/a.png)![b](/b.png)\n\nTxwo.\n');
+});
+
+test('the source view waits for an upload', async () => {
+  const [control, answers] = uploads('One.\n');
+  control.editor.commands.uploadImages([png('a.png')]);
+  await wait(5);
+  control.setMode('source');
+  assert.equal(control.textarea.hidden, true);
+  answers['a.png']();
+  await wait(5);
+  control.setMode('source');
+  assert.equal(control.textarea.hidden, false);
+  assert.match(control.textarea.value, /a\.png/);
+});
+
+test('discarding an old draft keeps what was typed meanwhile', () => {
+  window.localStorage.setItem('carve-editor:c', JSON.stringify({ source: 'Old draft\n', time: Date.now() }));
+  const control = open('Saved.\n', { draft: 'c' });
+  control.editor.commands.insertContentAt(1, 'New ');
+  document.querySelectorAll('.carve-editor-draft button')[1].click();
+  assert.equal(JSON.parse(window.localStorage.getItem('carve-editor:c')).source, 'New Saved.\n');
+});
+
+test('a draft cannot be restored into a locked field', async () => {
+  window.localStorage.setItem('carve-editor:d', JSON.stringify({ source: 'Old draft\n', time: Date.now() }));
+  const control = open('Saved.\n', { draft: 'd' });
+  control.textarea.readOnly = true;
+  await wait(20);
+  document.querySelector('.carve-editor-draft button').click();
+  assert.equal(control.textarea.value, 'Saved.\n');
+});
+
+test('the match count follows the document', () => {
+  const control = open('a b a\n');
+  document.querySelector('[data-action="find"]').click();
+  const query = document.querySelector('.carve-editor-panel input');
+  query.value = 'a';
+  query.dispatchEvent(new Event('input'));
+  const output = document.querySelector('.carve-editor-panel output');
+  assert.match(output.textContent, /\/ 2$/);
+  control.editor.commands.insertContentAt(1, 'a ');
+  assert.match(output.textContent, /\/ 3$/);
+});

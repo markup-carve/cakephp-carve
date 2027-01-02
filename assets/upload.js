@@ -32,14 +32,18 @@ export const CarveUpload = Extension.create({
         if (!this.options.send || !files.length || !editor.isEditable) return false;
         const place = at ?? state.selection.to;
         // After this command's own transaction.
-        if (dispatch) queueMicrotask(() => files.forEach(file => this.storage.start(file, place)));
+        if (dispatch) queueMicrotask(() => {
+          // Images of one batch go in by the order of the files, not of the answers.
+          let previous = null;
+          for (const file of files) previous = this.storage.start(file, place, previous);
+        });
         return true;
       },
     };
   },
   onBeforeCreate() {
     const { editor, options, storage } = this;
-    storage.start = async (file, at) => {
+    storage.start = async (file, at, previous) => {
       const id = {};
       storage.pending++;
       editor.view.dispatch(editor.state.tr.setMeta(key, { add: { id, at, name: file.name } }));
@@ -49,6 +53,7 @@ export const CarveUpload = Extension.create({
       } catch (error) {
         if (!editor.isDestroyed) options.onError(file, error);
       }
+      await previous;
       storage.pending--;
       if (editor.isDestroyed) return;
       const [place] = key.getState(editor.state).find(undefined, undefined, spec => spec.id === id);
@@ -56,7 +61,7 @@ export const CarveUpload = Extension.create({
       // Without the marker, the text around it was deleted meanwhile.
       if (answer && place) {
         const alt = typeof answer.alt === 'string' ? answer.alt : file.name.replace(/\.[^.]+$/, '');
-        editor.commands.insertContentAt(place.from, { type: 'image', attrs: { src: answer.url, alt } });
+        editor.commands.insertContentAt(place.from, { type: 'image', attrs: { src: answer.url, alt } }, { updateSelection: false });
       }
     };
   },
