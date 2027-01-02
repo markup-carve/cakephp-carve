@@ -6,6 +6,12 @@
     <file>tests/</file>
     <exclude-pattern>*/vendor/*</exclude-pattern>
     <rule ref="PhpCollective"/>
+    <!-- CakePHP names these properties: $_defaultConfig and $_ext. -->
+    <rule ref="PSR2.Classes.PropertyDeclaration.Underscore">
+        <exclude-pattern>src/Model/Behavior/CarveBehavior.php</exclude-pattern>
+        <exclude-pattern>src/View/CarveView.php</exclude-pattern>
+        <exclude-pattern>src/View/Helper/CarveHelper.php</exclude-pattern>
+    </rule>
     <rule ref="SlevomatCodingStandard.Functions.RequireTrailingCommaInDeclaration"/>
     <rule ref="SlevomatCodingStandard.Functions.RequireTrailingCommaInClosureUse"/>
 </ruleset>
