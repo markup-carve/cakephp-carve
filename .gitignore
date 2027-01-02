@@ -1,5 +1,6 @@
 /vendor/
 /tmp/
+/node_modules/
 /docs/node_modules/
 /docs/.vitepress/dist/
 /docs/.vitepress/dist-versioned/

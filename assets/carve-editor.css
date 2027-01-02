@@ -1,0 +1,101 @@
+/* Visual editor of markup-carve/cakephp-carve. Override the custom properties to match the application. */
+.carve-editor {
+  --carve-editor-border: #c6cbd1;
+  --carve-editor-background: #fff;
+  --carve-editor-bar: #f6f7f8;
+  --carve-editor-text: #1f2328;
+  --carve-editor-accent: #0b62c4;
+  --carve-editor-active: #dbe9fa;
+  --carve-editor-height: 16rem;
+  border: 1px solid var(--carve-editor-border);
+  border-radius: 6px;
+  background: var(--carve-editor-background);
+  color: var(--carve-editor-text);
+}
+.carve-editor:focus-within { border-color: var(--carve-editor-accent); }
+.carve-editor [hidden] { display: none !important; }
+.carve-editor-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  padding: .25rem;
+  border-bottom: 1px solid var(--carve-editor-border);
+  border-radius: 5px 5px 0 0;
+  background: var(--carve-editor-bar);
+}
+.carve-editor-toolbar { display: flex; flex: 1; flex-wrap: wrap; row-gap: .25rem; }
+.carve-editor-group { display: flex; align-items: center; gap: 1px; padding: 0 .3rem; border-right: 1px solid var(--carve-editor-border); }
+.carve-editor-group:last-child { border-right: 0; }
+.carve-editor-group.is-context { background: var(--carve-editor-active); border-radius: 4px; }
+.carve-editor-tabs { display: flex; margin-left: auto; }
+.carve-editor-bar button,
+.carve-editor-bar select,
+.carve-editor-panel button,
+.carve-editor-panel input {
+  box-sizing: border-box;
+  width: auto;
+  height: 1.9rem;
+  margin: 0;
+  padding: 0 .5rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 400 .875rem/1 system-ui, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+.carve-editor-toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 1.9rem; padding: 0 .35rem; }
+.carve-editor-toolbar sup, .carve-editor-toolbar sub { font-size: .65em; }
+.carve-editor-toolbar mark { padding: 0 .2em; }
+.carve-editor-bar button:hover:not(:disabled), .carve-editor-panel button:hover { border-color: var(--carve-editor-border); background: var(--carve-editor-background); }
+.carve-editor-bar button[aria-pressed="true"], .carve-editor-bar button[aria-expanded="true"] { background: var(--carve-editor-active); color: var(--carve-editor-accent); }
+.carve-editor-bar button:disabled { opacity: .4; cursor: default; }
+.carve-editor-bar :focus-visible, .carve-editor-panel :focus-visible { outline: 2px solid var(--carve-editor-accent); outline-offset: 0; }
+.carve-editor-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem; border-bottom: 1px solid var(--carve-editor-border); background: var(--carve-editor-bar); }
+.carve-editor-panel label { display: flex; flex: 1 1 14rem; align-items: center; gap: .5rem; margin: 0; font: 400 .875rem/1 system-ui, sans-serif; }
+.carve-editor-panel input { flex: 1; min-width: 0; border-color: var(--carve-editor-border); background: var(--carve-editor-background); cursor: text; }
+.carve-editor-panel button { border-color: var(--carve-editor-border); }
+.carve-editor-content, .carve-editor > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--carve-editor-height);
+  margin: 0;
+  padding: .75rem 1rem;
+  border: 0;
+  border-radius: 0 0 5px 5px;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+}
+.carve-editor > textarea { display: block; resize: vertical; font-family: ui-monospace, monospace; font-size: .875rem; line-height: 1.5; }
+.carve-editor-surface { max-height: 75vh; overflow: auto; }
+.carve-editor-notice { margin: 0; padding: .5rem 1rem; border-top: 1px solid var(--carve-editor-border); color: #a40e26; font-size: .875rem; }
+.carve-editor-notice:empty { display: none; }
+.carve-editor-content { line-height: 1.6; overflow-wrap: break-word; }
+.carve-editor-content > :first-child { margin-top: 0; }
+.carve-editor-content > :last-child { margin-bottom: 0; }
+.carve-editor-content p { margin: 0 0 .75rem; }
+.carve-editor-content img { max-width: 100%; height: auto; }
+.carve-editor-content .ProseMirror-selectednode { outline: 2px solid var(--carve-editor-accent); }
+.carve-editor-content pre { padding: .75rem; overflow: auto; border-radius: 4px; background: #f0f2f4; color: #1f2328; }
+.carve-editor-content blockquote { margin: 0 0 .75rem; padding-left: 1rem; border-left: 3px solid var(--carve-editor-border); }
+.carve-editor-content table { width: 100%; margin: 0 0 .75rem; border-collapse: collapse; table-layout: fixed; }
+.carve-editor-content th, .carve-editor-content td { position: relative; padding: .4rem .6rem; border: 1px solid var(--carve-editor-border); text-align: left; vertical-align: top; }
+.carve-editor-content th { background: var(--carve-editor-bar); }
+.carve-editor-content :is(th, td) > p { margin: 0; }
+.carve-editor-content .selectedCell { background: var(--carve-editor-active); }
+.carve-editor-content ul[data-type="taskList"] { padding-left: 0; list-style: none; }
+.carve-editor-content ul[data-type="taskList"] li { display: flex; gap: .5rem; }
+.carve-editor-content ul[data-type="taskList"] li > label { flex: none; margin: 0; }
+.carve-editor-content ul[data-type="taskList"] li > div { flex: 1; }
+.carve-editor-content [data-carve-type="admonition"] { margin: 0 0 .75rem; padding: .6rem .9rem; border-left: 4px solid var(--carve-editor-accent); border-radius: 4px; background: var(--carve-editor-bar); }
+.carve-editor-content [data-carve-type="admonition"] > [data-carve-type="title"] { margin: 0 0 .25rem; font-weight: 600; }
+.carve-editor-content [data-carve-type="admonition"]:is([data-kind="tip"], [data-kind="success"]) { border-left-color: #1a7f37; }
+.carve-editor-content [data-carve-type="admonition"][data-kind="warning"] { border-left-color: #bf8700; }
+.carve-editor-content [data-carve-type="admonition"][data-kind="danger"] { border-left-color: #cf222e; }
+.carve-editor-content li > p { margin-bottom: .25rem; }
+.carve-editor-content [data-carve-type="admonition"] > :last-child { margin-bottom: 0; }
+.carve-editor-content textarea.carve-source { box-sizing: border-box; width: 100%; font-family: ui-monospace, monospace; font-size: .875rem; }
