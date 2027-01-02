@@ -25,44 +25,50 @@ export async function sendFile(url, file, form) {
 export const CarveUpload = Extension.create({
   name: 'carveUpload',
   addOptions: () => ({ send: null, pendingLabel: '', onError: () => {} }),
-  addStorage: () => ({ pending: 0 }),
+  // `text` stands for the document the running uploads belong to.
+  addStorage: () => ({ pending: 0, text: {} }),
   addCommands() {
     return {
-      uploadImages: (files, at = null) => ({ editor, state, dispatch }) => {
+      uploadImages: (list, at = null) => ({ editor, state, dispatch }) => {
+        const files = [...list];
         if (!this.options.send || !files.length || !editor.isEditable) return false;
         const place = at ?? state.selection.to;
         if (!dispatch) return true;
+        const { text } = this.storage;
         this.storage.pending += files.length;
         // After this command's own transaction.
         queueMicrotask(() => {
           // Images of one batch go in by the order of the files, not of the answers.
           let previous = null;
-          for (const file of files) previous = this.storage.start(file, place, previous);
+          for (const file of files) previous = this.storage.start(file, place, previous, text);
         });
         return true;
       },
       /** The images of running uploads belong to a text that is replaced. */
       dropUploads: () => ({ tr, dispatch }) => {
-        if (dispatch) tr.setMeta(key, { clear: true });
+        if (!dispatch) return true;
+        Object.assign(this.storage, { pending: 0, text: {} });
+        tr.setMeta(key, { clear: true });
         return true;
       },
     };
   },
   onBeforeCreate() {
     const { editor, options, storage } = this;
-    storage.start = async (file, at, previous) => {
+    storage.start = async (file, at, previous, text) => {
+      const dropped = () => editor.isDestroyed || storage.text !== text;
       const id = {};
-      if (editor.isDestroyed) return;
+      if (dropped()) return;
       editor.view.dispatch(editor.state.tr.setMeta(key, { add: { id, at, name: file.name } }));
       let answer = null;
       try {
         answer = await options.send(file);
       } catch (error) {
-        if (!editor.isDestroyed) options.onError(file, error);
+        if (!dropped()) options.onError(file, error);
       }
       await previous;
+      if (dropped()) return;
       storage.pending--;
-      if (editor.isDestroyed) return;
       const [place] = key.getState(editor.state).find(undefined, undefined, spec => spec.id === id);
       editor.view.dispatch(editor.state.tr.setMeta(key, { remove: id }));
       // Without the marker, the text around it was deleted meanwhile.

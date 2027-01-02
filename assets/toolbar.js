@@ -52,17 +52,18 @@ const mergeKept = reread => ({ editor, tr, dispatch }) => {
   if (!(state.selection instanceof CellSelection) || !mergeCells(state)) return false;
   let plain = true;
   state.selection.forEachCell(cell => { plain &&= cell.childCount === 1 && cell.firstChild.isTextblock; });
-  if (!plain) return false;
+  // Saving on trial takes too long in a large table for every change of the selection.
+  if (!plain || !dispatch) return plain;
   const trial = mergeOnOneLine(state.tr, state);
   const table = trial.doc.resolve(trial.selection.from).node(-2).toJSON();
   const saved = reread(table);
   if (!saved || spans(saved) !== spans(table)) return false;
-  if (dispatch) mergeOnOneLine(tr, state);
+  mergeOnOneLine(tr, state);
   return true;
 };
 
 const TABLE_BUTTONS = {
-  mergeCells: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 8h2.5M11.5 8H9M6 6.5 7.5 8 6 9.5M10 6.5 8.5 8l1.5 1.5"/>'), run: (chain, reread) => chain.command(mergeKept(reread)) },
+  mergeCells: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 8h2.5M11.5 8H9M6 6.5 7.5 8 6 9.5M10 6.5 8.5 8l1.5 1.5"/>'), refused: 'mergeRefused', run: (chain, reread) => chain.command(mergeKept(reread)) },
   splitCell: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 3v10M6.5 8h-2M9.5 8h2"/>'), run: chain => chain.splitCell() },
   addRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M8 10v4M6 12h4"/>'), run: chain => chain.addRowAfter() },
   deleteRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M6 12h4"/>'), run: chain => chain.deleteRow() },
@@ -131,7 +132,8 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
         opened === definition.panel ? closePanel(true) : openPanel(definition.panel);
       } else {
         closePanel();
-        definition.run(editor.chain().focus(), reread).run();
+        const done = definition.run(editor.chain().focus(), reread).run();
+        if (!done && definition.refused) say(labels[definition.refused]);
       }
     });
     if (definition.active) refreshers.push(() => control.setAttribute('aria-pressed', String(editor.isActive(definition.active))));

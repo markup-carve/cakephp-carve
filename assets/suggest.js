@@ -42,6 +42,7 @@ export const CarveSuggest = Extension.create({
     let index = 0;
     let dismissed = null;
     let request = 0;
+    let waiting = false;
     let timer = null;
 
     const hide = () => {
@@ -53,6 +54,7 @@ export const CarveSuggest = Extension.create({
     };
     const close = () => {
       request++;
+      waiting = false;
       clearTimeout(timer);
       found = null;
       hide();
@@ -102,7 +104,9 @@ export const CarveSuggest = Extension.create({
       found = next;
       const current = ++request;
       const answer = result => {
-        if (current === request) show(view, result);
+        if (current !== request) return;
+        waiting = false;
+        show(view, result);
       };
       clearTimeout(timer);
       // The old answers stay in view until the new ones are here, but cannot be chosen.
@@ -111,6 +115,7 @@ export const CarveSuggest = Extension.create({
         answer(sources['/'](next.query));
         return;
       }
+      waiting = true;
       timer = setTimeout(async () => {
         try {
           answer((await sources[next.trigger](next.query)).slice(0, 10));
@@ -146,7 +151,7 @@ export const CarveSuggest = Extension.create({
           },
         },
         handleKeyDown(view, event) {
-          if (event.key === 'Escape' && found && !event.isComposing) {
+          if (event.key === 'Escape' && (waiting || !list.hidden) && !event.isComposing) {
             dismissed = found.from;
             close();
             event.preventDefault();

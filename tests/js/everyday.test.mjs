@@ -150,15 +150,16 @@ test('cells merge in one direction only, with their texts on one line', () => {
     editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos); });
     editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[from], cells[to])));
     const button = document.querySelector('[data-action="mergeCells"]');
-    if (button.disabled) return null;
+    const before = editor.state.doc;
     button.click();
+    if (editor.state.doc.eq(before)) return document.querySelector('.carve-editor-notice').textContent;
     control.flush();
     const merged = control.textarea.value;
     document.querySelector('[data-action="splitCell"]').click();
     control.flush();
     return [merged, control.textarea.value];
   };
-  assert.equal(merge(2, 5), null);
+  assert.equal(merge(2, 5), 'Carve cannot store these cells as one.');
   assert.deepEqual(merge(2, 3), ['|= F |= S |\n| a *b* | < |\n| | d |\n', '|= F |= S |\n| a *b* | |\n| | d |\n']);
   assert.deepEqual(merge(3, 5), ['|= F |= S |\n| a | *b* d |\n| | ^ |\n', '|= F |= S |\n| a | *b* d |\n| | |\n']);
 });
@@ -168,7 +169,9 @@ const grid = (source, from, to) => {
   const cells = [];
   editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos); });
   editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[from], cells[to])));
-  return document.querySelector('[data-action="mergeCells"]').disabled;
+  const before = editor.state.doc;
+  document.querySelector('[data-action="mergeCells"]').click();
+  return editor.state.doc.eq(before);
 };
 
 test('cells do not merge through a wider cell, or from the head into the body', () => {
@@ -265,4 +268,34 @@ test('a reset that cannot load shows the source and drops the running upload', a
   answers['a.png']();
   await wait(200);
   assert.equal(control.textarea.value, 'One.\n');
+});
+
+test('a reload in the same turn leaves no upload behind', async () => {
+  const [control, answers] = uploads('Old.\n');
+  const files = [png('a.png')];
+  control.editor.commands.uploadImages(files);
+  files.length = 0;
+  assert.equal(control.editor.storage.carveUpload.pending, 1);
+  control.textarea.value = 'New.\n';
+  control.reload();
+  assert.equal(control.editor.storage.carveUpload.pending, 0);
+  await wait(5);
+  assert.deepEqual(answers, {});
+  control.flush();
+  assert.equal(control.textarea.value, 'New.\n');
+});
+
+test('a dropped upload does not block saving or report an error', async () => {
+  let fail;
+  globalThis.fetch = () => new Promise((resolve, reject) => { fail = reject; });
+  const control = open('Old.\n', { uploadUrl: '/upload' });
+  control.editor.commands.uploadImages([png('a.png')]);
+  await wait(5);
+  control.reload();
+  const submit = new Event('submit', { cancelable: true });
+  control.textarea.form.dispatchEvent(submit);
+  assert.equal(submit.defaultPrevented, false);
+  fail(new Error('late'));
+  await wait(5);
+  assert.equal(document.querySelector('.carve-editor-notice').textContent, '');
 });

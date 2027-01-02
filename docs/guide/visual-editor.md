@@ -72,7 +72,7 @@ The editor follows `Carve.urlPolicy` from your [configuration](configuration.md)
 
 `Ctrl+F` (`Cmd+F` on a Mac) in the editor opens find and replace for the field.
 
-In a table, selected cells can be merged within one row or one column. Carve has no spelling for a cell that covers rows and columns at once, so the button is off for such a selection.
+In a table, selected cells can be merged within one row or one column. Carve has no spelling for a cell that covers rows and columns at once, or for one that reaches from the head into the body. The editor then says so and leaves the cells alone.
 
 ## Image uploads
 

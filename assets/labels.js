@@ -35,6 +35,7 @@ const DEFAULT_LABELS = {
   deleteColumn: 'Delete column',
   deleteTable: 'Delete table',
   mergeCells: 'Merge cells',
+  mergeRefused: 'Carve cannot store these cells as one.',
   splitCell: 'Split cell',
   find: 'Find and replace',
   findText: 'Find',
