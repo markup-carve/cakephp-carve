@@ -1,0 +1,164 @@
+/** Find and replace, counts, drafts, uploads and the menu triggers. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
+
+const win = new Window({ url: 'http://localhost/articles/edit' });
+globalThis.window = win;
+globalThis.document = win.document;
+for (const key of ['DOMParser', 'Node', 'Element', 'HTMLElement', 'KeyboardEvent', 'getComputedStyle', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'innerHeight', 'innerWidth']) {
+  globalThis[key] ??= win[key];
+}
+globalThis.Event = win.Event;
+
+const { mount } = await import('../../assets/carve-editor.js');
+const { countText } = await import('../../assets/count.js');
+const { findState } = await import('../../assets/find.js');
+const { suggestionAt } = await import('../../assets/suggest.js');
+const { CellSelection } = await import('@tiptap/pm/tables');
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function open(source, options = {}) {
+  document.body.innerHTML = '<form><input type="hidden" name="_csrfToken" value="t0k"><textarea name="body"></textarea></form>';
+  const textarea = document.querySelector('textarea');
+  textarea.defaultValue = source;
+  textarea.value = source;
+  return mount(textarea, options);
+}
+
+test('find sees text across marks, and replacing keeps them', () => {
+  const control = open('A {*ca*}rve and Carve, (c).\n');
+  control.editor.commands.setFind('carve');
+  assert.equal(findState(control.editor).matches.length, 2);
+  control.editor.commands.replaceAllMatches('text');
+  control.flush();
+  assert.equal(control.textarea.value, 'A *text* and text, (c).\n');
+  control.editor.commands.setFind('(c).');
+  control.editor.commands.replaceMatch('');
+  control.flush();
+  assert.equal(control.textarea.value, 'A *text* and text,\n');
+  control.editor.commands.undo();
+  control.editor.commands.undo();
+  control.flush();
+  assert.equal(control.textarea.value, 'A {*ca*}rve and Carve, (c).\n');
+});
+
+test('match case, and a replacement that contains the query', () => {
+  const control = open('Aa a\n');
+  control.editor.commands.setFind('a', true);
+  control.editor.commands.replaceAllMatches('aa');
+  control.flush();
+  assert.equal(control.textarea.value, 'Aaa aa\n');
+});
+
+test('words and characters', () => {
+  assert.deepEqual(countText('Größe: 3 Äpfel\nEnde 👍'), { words: 4, characters: 20 });
+  open('One *two*.\n\n- three\n', { count: true });
+  assert.equal(document.querySelector('.carve-editor-count').textContent, 'Words: 3 · Characters: 13');
+});
+
+test('a draft is offered, restored, and dropped once the page shows it', () => {
+  let control = open('Saved.\n', { draft: 'a' });
+  control.editor.commands.setTextSelection(6);
+  control.editor.commands.insertContent(' More');
+  control.flush();
+  const draft = control.textarea.value;
+  assert.notEqual(draft, 'Saved.\n');
+  control.destroy();
+
+  control = open('Saved.\n', { draft: 'a' });
+  const offer = document.querySelector('.carve-editor-draft');
+  assert.equal(offer.hidden, false);
+  offer.querySelector('button').click();
+  assert.equal(control.textarea.value, draft);
+  assert.equal(offer.hidden, true);
+  control.destroy();
+
+  control = open(draft, { draft: 'a' });
+  assert.equal(document.querySelector('.carve-editor-draft').hidden, true);
+  assert.equal(window.localStorage.getItem('carve-editor:a'), null);
+});
+
+test('typing does not overwrite an older draft before the user decides', () => {
+  window.localStorage.setItem('carve-editor:b', JSON.stringify({ source: 'Old draft\n', time: Date.now() }));
+  const control = open('Saved.\n', { draft: 'b' });
+  control.editor.commands.insertContent('x');
+  control.flush();
+  assert.match(window.localStorage.getItem('carve-editor:b'), /Old draft/);
+});
+
+test('an upload goes where it was dropped, also when text changed before it', async () => {
+  let finish;
+  const calls = [];
+  globalThis.fetch = (url, init) => {
+    calls.push([url, init.headers['X-CSRF-Token'], init.body.get('file').name]);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const control = open('One.\n\nTwo.\n', { uploadUrl: '/upload' });
+  control.editor.commands.uploadImages([new File(['x'], 'my cat.png', { type: 'image/png' })], 5);
+  await wait(5);
+  assert.deepEqual(calls, [['/upload', 't0k', 'my cat.png']]);
+  control.editor.commands.insertContentAt(1, 'Zero. ');
+  const submit = new Event('submit', { cancelable: true });
+  control.textarea.form.dispatchEvent(submit);
+  assert.equal(submit.defaultPrevented, true);
+  finish({ ok: true, json: async () => ({ url: '/files/cat.png' }) });
+  await wait(5);
+  control.flush();
+  assert.equal(control.textarea.value, 'Zero. One.![my cat](/files/cat.png)\n\nTwo.\n');
+});
+
+test('a failed upload names the reason and leaves the text alone', async () => {
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({ message: 'Too large.' }) });
+  const control = open('One.\n', { uploadUrl: '/upload' });
+  control.editor.commands.uploadImages([new File(['x'], 'a.png', { type: 'image/png' })]);
+  await wait(5);
+  assert.equal(document.querySelector('.carve-editor-notice').textContent, 'Upload failed: a.png. Too large.');
+  assert.equal(document.querySelector('.carve-editor-pending'), null);
+  control.flush();
+  assert.equal(control.textarea.value, 'One.\n');
+});
+
+test('where the menus open', () => {
+  const at = (source, position, triggers = ['/', '@', '#']) => {
+    const { editor } = open(source);
+    editor.commands.setTextSelection(position);
+    return suggestionAt(editor.state, triggers);
+  };
+  const { editor } = open('');
+  editor.commands.insertContent('/hea');
+  assert.deepEqual(suggestionAt(editor.state, ['/']), { trigger: '/', query: 'hea', from: 1 });
+  editor.commands.insertContent('/');
+  assert.equal(suggestionAt(editor.state, ['/']), null);
+  editor.commands.setContent('<p>Ask @jo</p>');
+  editor.commands.setTextSelection(8);
+  assert.deepEqual(suggestionAt(editor.state, ['@']), { trigger: '@', query: 'jo', from: 5 });
+  assert.equal(suggestionAt(editor.state, ['/', '#']), null);
+  editor.commands.setContent('<p>me@example</p>');
+  editor.commands.setTextSelection(11);
+  assert.equal(suggestionAt(editor.state, ['@']), null);
+  assert.equal(at('`@jo`\n', 4), null);
+  assert.equal(at('```\n/x\n```\n', 3), null);
+});
+
+test('cells merge in one direction only, with their texts on one line', () => {
+  const merge = (from, to) => {
+    const control = open('|= F |= S |\n| a | *b* |\n| | d |\n');
+    const { editor } = control;
+    const cells = [];
+    editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos); });
+    editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[from], cells[to])));
+    const button = document.querySelector('[data-action="mergeCells"]');
+    if (button.disabled) return null;
+    button.click();
+    control.flush();
+    const merged = control.textarea.value;
+    document.querySelector('[data-action="splitCell"]').click();
+    control.flush();
+    return [merged, control.textarea.value];
+  };
+  assert.equal(merge(2, 5), null);
+  assert.deepEqual(merge(2, 3), ['|= F |= S |\n| a *b* | < |\n| | d |\n', '|= F |= S |\n| a *b* | |\n| | d |\n']);
+  assert.deepEqual(merge(3, 5), ['|= F |= S |\n| a | *b* d |\n| | ^ |\n', '|= F |= S |\n| a | *b* d |\n| | |\n']);
+});

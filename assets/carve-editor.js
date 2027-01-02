@@ -9,7 +9,12 @@ import { Editor } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
 import { AST_VERSION, CarveWriteError, isUrlAllowed, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '@markup-carve/carve';
 import { CarveKit, carveToProseMirror, proseMirrorToTree, serializeToCarve } from '@markup-carve/carve-grammars/tiptap';
-import { createToolbar } from './toolbar.js';
+import { countText } from './count.js';
+import { draftStore } from './draft.js';
+import { CarveFind } from './find.js';
+import { CarveSuggest } from './suggest.js';
+import { CarveUpload, sendFile } from './upload.js';
+import { blockCommands, createToolbar } from './toolbar.js';
 import { resolveLabels } from './labels.js';
 
 const engine = { AST_VERSION, parse, parseWithLayout, treesEqual, write };
@@ -38,11 +43,31 @@ function readOptions(textarea) {
   return json ? JSON.parse(json) : {};
 }
 
+/** Ask the application for names: a JSON list of strings or of `{ name, label }`. */
+async function lookUp(address, query) {
+  const url = new URL(address, document.baseURI);
+  url.searchParams.set('q', query);
+  const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`${response.status} ${url.pathname}`);
+  const answer = await response.json();
+  return answer.map(entry => typeof entry === 'string' ? { name: entry } : entry);
+}
+
 /**
  * Put the editor in front of a textarea.
  *
  * @param {HTMLTextAreaElement} textarea
- * @param {{ toolbar?: string[], labels?: Record<string, string>, mode?: 'visual' | 'source', urlPolicy?: object }} [options]
+ * @param {object} [options]
+ * @param {string[]} [options.toolbar]
+ * @param {Record<string, string>} [options.labels]
+ * @param {'visual' | 'source'} [options.mode]
+ * @param {object} [options.urlPolicy]
+ * @param {boolean} [options.slashMenu] Default true.
+ * @param {boolean} [options.count] Show words and characters.
+ * @param {string} [options.draft] Keep unsaved text in this browser under this name.
+ * @param {string} [options.uploadUrl]
+ * @param {string} [options.mentionUrl]
+ * @param {string} [options.tagUrl]
  */
 export function mount(textarea, options = readOptions(textarea)) {
   if (mounted.has(textarea)) return mounted.get(textarea);
@@ -76,6 +101,13 @@ export function mount(textarea, options = readOptions(textarea)) {
   notice.className = 'carve-editor-notice';
   notice.id = `${id}-notice`;
   notice.setAttribute('role', 'status');
+  const counter = document.createElement('p');
+  counter.className = 'carve-editor-count';
+  counter.hidden = !options.count;
+  const offer = document.createElement('div');
+  offer.className = 'carve-editor-draft';
+  offer.setAttribute('role', 'status');
+  offer.hidden = true;
   textarea.before(root);
   roots.set(textarea, root);
 
@@ -93,15 +125,43 @@ export function mount(textarea, options = readOptions(textarea)) {
   let noticeTimer = null;
   let lengthError = '';
 
+  const names = (trigger, address) => async query => (await lookUp(address, query)).map(({ name: target, label }) => ({
+    label: label ?? target,
+    detail: label && label !== target ? trigger + target : '',
+    run: (view, range) => {
+      const source = trigger + target;
+      const { content } = load(source).content?.[0] ?? {};
+      view.chain().focus().insertContentAt(range, [...content ?? [{ type: 'text', text: source }], { type: 'text', text: ' ' }]).run();
+    },
+  }));
+  const sources = {
+    ...(options.slashMenu !== false && { '/': query => blockCommands(toolbar, query) }),
+    ...(options.mentionUrl && { '@': names('@', options.mentionUrl) }),
+    ...(options.tagUrl && { '#': names('#', options.tagUrl) }),
+  };
+
   const editor = new Editor({
     element: surface,
     // A trailing paragraph would be an edit nobody made.
-    extensions: [CarveKit.configure({
-      starterKit: { trailingNode: false },
-      link: { openOnClick: false, isAllowedUri: (url, { defaultValidate }) => allowed(url ?? '') && defaultValidate(url) },
-      // An empty data URL: the browser must not request a denied image. The document keeps its address.
-      image: { resolveSrc: src => allowed(src) ? src : 'data:,' },
-    })],
+    extensions: [
+      CarveKit.configure({
+        starterKit: { trailingNode: false },
+        link: { openOnClick: false, isAllowedUri: (url, { defaultValidate }) => allowed(url ?? '') && defaultValidate(url) },
+        // An empty data URL: the browser must not request a denied image. The document keeps its address.
+        image: { resolveSrc: src => allowed(src) ? src : 'data:,' },
+      }),
+      CarveFind.configure({ open: () => toolbar.open('find') }),
+      CarveSuggest.configure({ sources, root, id: `${id}-suggest`, label: labels.suggestions }),
+      CarveUpload.configure({
+        send: options.uploadUrl && (async file => {
+          const answer = await sendFile(options.uploadUrl, file, textarea.form);
+          if (!allowed(answer.url)) throw new Error(labels.denied);
+          return answer;
+        }),
+        pendingLabel: labels.uploading,
+        onError: (file, error) => say(`${labels.uploadFailed} ${file.name}. ${error.message}`.trim()),
+      }),
+    ],
     content: load(loaded),
     editable: !locked(),
     injectNonce: document.querySelector('link[href*="carve-editor"]')?.nonce || undefined,
@@ -122,17 +182,18 @@ export function mount(textarea, options = readOptions(textarea)) {
       timer = setTimeout(flush, WRITE_DELAY);
     },
   });
-  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on, allowed, say });
+  const toolbar = createToolbar(editor, { items: options.toolbar, labels, id, on, allowed, say, upload: Boolean(options.uploadUrl) });
   const bar = document.createElement('div');
   bar.className = 'carve-editor-bar';
   bar.append(toolbar.element, tabs);
-  root.append(bar, toolbar.panel, surface, textarea, notice);
+  root.append(offer, bar, toolbar.panel, surface, textarea, notice, counter);
 
   /** Write a pending edit to the textarea. */
   function flush() {
     if (timer === null) return;
     clearTimeout(timer);
     timer = null;
+    showCount();
     const losses = [];
     current = toCarve(editor, loaded, losses);
     // Not at once: a line that appears on mousedown moves the submit button from under the pointer.
@@ -172,6 +233,12 @@ export function mount(textarea, options = readOptions(textarea)) {
     notice.textContent = message;
   }
 
+  function showCount() {
+    if (!options.count) return;
+    const { words, characters } = countText(editor.getText({ blockSeparator: '\n' }));
+    counter.textContent = `${labels.words}: ${words} · ${labels.characters}: ${characters}`;
+  }
+
   /** Show the textarea's text in the editor, with an undo history of its own. Throws for source the editor cannot show. */
   function reload() {
     const source = textarea.value;
@@ -185,6 +252,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     const { doc, plugins } = editor.state;
     editor.view.updateState(EditorState.create({ doc, plugins }));
     toolbar.update();
+    showCount();
   }
 
   function unreadable(error) {
@@ -210,6 +278,7 @@ export function mount(textarea, options = readOptions(textarea)) {
     root.dataset.mode = mode;
     surface.hidden = !visual;
     textarea.hidden = visual;
+    counter.hidden = !options.count || !visual;
     toolbar.show(visual && !locked());
     for (const [key, button] of Object.entries(modeButtons)) button.setAttribute('aria-pressed', String(key === mode));
     if (focus) visual ? editor.commands.focus() : textarea.focus();
@@ -233,11 +302,18 @@ export function mount(textarea, options = readOptions(textarea)) {
   });
   on(root, 'focusout', flush);
   on(textarea, 'input', checkLength);
+  if (options.draft && !locked()) keepDraft(draftStore(options.draft));
   if (textarea.form) {
     // A click on the submit button validates before `submit` fires, so the field has to be current by then.
     on(textarea.form, 'click', beforeSubmit, true);
     on(textarea.form, 'keydown', event => { if (event.key === 'Enter' && !surface.contains(event.target)) beforeSubmit(); }, true);
-    on(textarea.form, 'submit', flush, true);
+    on(textarea.form, 'submit', event => {
+      flush();
+      if (!editor.storage.carveUpload.pending) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      say(labels.uploadPending);
+    }, true);
     // The fields change after the event, and a later listener can still cancel it.
     on(textarea.form, 'reset', event => setTimeout(() => {
       if (abort.signal.aborted || event.defaultPrevented) return;
@@ -262,6 +338,41 @@ export function mount(textarea, options = readOptions(textarea)) {
     locks.observe(element, { attributes: true, attributeFilter: ['disabled', 'readonly'] });
   }
 
+  /** Store edits under the draft's name. Until an older draft is restored or discarded, it is not overwritten. */
+  function keepDraft(store) {
+    const shown = textarea.value;
+    const draft = store.read(shown);
+    const action = (label, run) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      on(button, 'click', () => {
+        offer.hidden = true;
+        run();
+        if (mode === 'visual') editor.commands.focus();
+        else textarea.focus();
+      });
+      offer.append(' ', button);
+    };
+    if (draft) {
+      offer.textContent = `${labels.draftFound} ${new Date(draft.time).toLocaleString(document.documentElement.lang || undefined)}`;
+      action(labels.draftRestore, () => {
+        textarea.value = draft.source;
+        reload();
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        textarea.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      action(labels.draftDiscard, () => store.drop());
+      offer.hidden = false;
+    }
+    on(textarea, 'input', () => {
+      if (!offer.hidden) return;
+      if (textarea.value === shown) store.drop();
+      else store.write(textarea.value);
+    });
+  }
+
+  showCount();
   setMode(options.mode === 'source' ? 'source' : 'visual');
 
   const control = {

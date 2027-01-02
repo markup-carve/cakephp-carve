@@ -1,4 +1,7 @@
 /** The editor's toolbar: one tab stop, arrow keys between its controls. */
+import { CellSelection, selectedRect } from '@tiptap/pm/tables';
+import { findState } from './find.js';
+
 const svg = body => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 const CALLOUTS = ['note', 'tip', 'info', 'success', 'warning', 'danger', 'example', 'quote'];
 
@@ -21,10 +24,39 @@ const BUTTONS = {
   note: { icon: svg('<circle cx="8" cy="8" r="6"/><path d="M8 7.5V11M8 5h.01"/>'), active: 'carveAdmonition', run: chain => chain.toggleWrap('carveAdmonition', { kind: 'note' }) },
   table: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M2 6.5h12M2 9.8h12M6.5 6.5V13"/>'), active: 'table', run: chain => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
   rule: { icon: svg('<path d="M2 8h12"/>'), run: chain => chain.setHorizontalRule() },
+  find: { icon: svg('<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/>'), panel: 'find' },
   undo: { icon: svg('<path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H7"/>'), run: chain => chain.undo() },
   redo: { icon: svg('<path d="m10.5 3 3 3-3 3M13.5 6H6a3.5 3.5 0 0 0 0 7h3"/>'), run: chain => chain.redo() },
 };
+
+/** Carve joins cells in one direction; a block of rows and columns would lose its rows on save (carve#8906). */
+function mergesOneWay(state) {
+  if (!(state.selection instanceof CellSelection)) return false;
+  const { left, right, top, bottom } = selectedRect(state);
+  return right - left === 1 || bottom - top === 1;
+}
+
+/** Merge the selected cells. A Carve cell holds one line, so their texts stand side by side, not as paragraphs. */
+function mergeOnOneLine({ tr, state, dispatch }) {
+  if (!mergesOneWay(state)) return false;
+  const { left, right, top, bottom } = selectedRect(state);
+  const cells = [];
+  state.selection.forEachCell((cell, pos) => cells.push({ cell, pos }));
+  if (cells.length < 2 || cells.some(({ cell }) => !cell.firstChild?.isTextblock)) return false;
+  if (!dispatch) return true;
+  const [first, ...others] = cells;
+  const line = cells.map(({ cell }) => cell.firstChild.content.content).filter(content => content.length)
+    .flatMap((content, index) => index ? [state.schema.text(' '), ...content] : content);
+  for (const { cell, pos } of others.reverse()) tr.delete(pos, pos + cell.nodeSize);
+  tr.replaceWith(first.pos + 2, first.pos + 2 + first.cell.firstChild.content.size, line);
+  tr.setNodeMarkup(first.pos, null, { ...first.cell.attrs, colspan: right - left, rowspan: bottom - top, colwidth: null });
+  tr.setSelection(CellSelection.create(tr.doc, first.pos));
+  return true;
+}
+
 const TABLE_BUTTONS = {
+  mergeCells: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M4.5 8h2.5M11.5 8H9M6 6.5 7.5 8 6 9.5M10 6.5 8.5 8l1.5 1.5"/>'), run: chain => chain.command(mergeOnOneLine) },
+  splitCell: { icon: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 3v10M6.5 8h-2M9.5 8h2"/>'), run: chain => chain.splitCell() },
   addRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M8 10v4M6 12h4"/>'), run: chain => chain.addRowAfter() },
   deleteRow: { icon: svg('<rect x="2" y="2.5" width="12" height="5" rx="1"/><path d="M6 12h4"/>'), run: chain => chain.deleteRow() },
   addColumn: { icon: svg('<rect x="2.5" y="2" width="5" height="12" rx="1"/><path d="M12 6v4M10 8h4"/>'), run: chain => chain.addColumnAfter() },
@@ -35,10 +67,34 @@ const TABLE_BUTTONS = {
 /** `|` separates groups. */
 export const DEFAULT_TOOLBAR = [
   'blockType', '|', 'bold', 'italic', 'underline', 'strike', 'highlight', 'code', '|', 'link', 'image', '|',
-  'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'note', 'table', 'rule', '|', 'undo', 'redo',
+  'bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'note', 'table', 'rule', '|', 'find', 'undo', 'redo',
 ];
 
-export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on, allowed, say }) {
+const BLOCKS = ['bulletList', 'orderedList', 'taskList', 'quote', 'codeBlock', 'note', 'table', 'rule', 'image'];
+
+/** The `/` menu: the toolbar's blocks whose label contains the query. */
+export function blockCommands({ items, labels, open }, query) {
+  const headings = items.includes('blockType') ? [1, 2, 3].map(level => ({
+    label: `${labels.heading} ${level}`,
+    run: (editor, range) => editor.chain().focus().deleteRange(range).setHeading({ level }).run(),
+  })) : [];
+  const blocks = BLOCKS.filter(name => items.includes(name)).map(name => ({
+    label: labels[name],
+    run: (editor, range) => {
+      const chain = editor.chain().focus().deleteRange(range);
+      if (BUTTONS[name].panel) {
+        chain.run();
+        open(BUTTONS[name].panel);
+      } else {
+        BUTTONS[name].run(chain).run();
+      }
+    },
+  }));
+  const wanted = query.trim().toLocaleLowerCase();
+  return [...headings, ...blocks].filter(({ label }) => label.toLocaleLowerCase().includes(wanted));
+}
+
+export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on, allowed, say, upload = false }) {
   const element = document.createElement('div');
   element.className = 'carve-editor-toolbar';
   element.setAttribute('role', 'toolbar');
@@ -141,10 +197,70 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
     panel.append(control);
   }
 
+  /** Files for the image panel. The input has no name, so the form does not send it. */
+  function uploadButton() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.hidden = true;
+    input.addEventListener('change', () => {
+      editor.commands.uploadImages([...input.files]);
+      closePanel(true);
+    });
+    panel.append(input);
+    action(labels.upload, () => input.click());
+  }
+
+  function openFind() {
+    const { from, to } = editor.state.selection;
+    const query = field(labels.findText, editor.state.doc.textBetween(from, to, '\n').split('\n')[0]);
+    const replacement = field(labels.replaceText, '');
+    const wrap = document.createElement('label');
+    wrap.className = 'is-check';
+    const matchCase = document.createElement('input');
+    matchCase.type = 'checkbox';
+    wrap.append(matchCase, labels.matchCase);
+    const status = document.createElement('output');
+    panel.append(wrap, status);
+    const report = () => {
+      const { matches, index } = findState(editor);
+      status.textContent = query.value ? `${matches.length ? index + 1 : 0} / ${matches.length}` : '';
+    };
+    const search = () => {
+      editor.commands.setFind(query.value, matchCase.checked);
+      report();
+    };
+    const step = by => {
+      editor.commands.findStep(by);
+      report();
+    };
+    query.addEventListener('input', search);
+    matchCase.addEventListener('change', search);
+    action(labels.previous, () => step(-1));
+    action(labels.next, () => step(1));
+    action(labels.replace, () => {
+      editor.commands.replaceMatch(replacement.value);
+      report();
+    });
+    action(labels.replaceAll, () => {
+      editor.commands.replaceAllMatches(replacement.value);
+      report();
+    });
+    action(labels.close, () => closePanel(true));
+    applyPanel = event => step(event.shiftKey ? -1 : 1);
+    search();
+    return query;
+  }
+
   /** The fields for a link or an image. Not a form: the editor usually stands in one. */
   function openPanel(name) {
     closePanel();
     opened = name;
+    if (name === 'find') {
+      reveal(openFind());
+      return;
+    }
     const isLink = name === 'link';
     if (isLink) editor.commands.extendMarkRange('link');
     const attributes = editor.getAttributes(name);
@@ -174,17 +290,23 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
         closePanel();
       });
     }
+    if (!isLink && upload) uploadButton();
     action(labels.cancel, () => closePanel(true));
+    reveal(url);
+  }
+
+  function reveal(input) {
     panel.hidden = false;
-    element.querySelector(`[aria-controls][data-action="${name}"]`)?.setAttribute('aria-expanded', 'true');
-    url.focus();
-    url.select();
+    element.querySelector(`[aria-controls][data-action="${opened}"]`)?.setAttribute('aria-expanded', 'true');
+    input.focus();
+    input.select();
   }
 
   let applyPanel = null;
   function closePanel(focus = false) {
     if (opened === null) return;
     element.querySelector(`[aria-controls][data-action="${opened}"]`)?.setAttribute('aria-expanded', 'false');
+    if (opened === 'find') editor.commands.setFind('');
     opened = null;
     applyPanel = null;
     panel.hidden = true;
@@ -195,7 +317,7 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
   on(panel, 'keydown', event => {
     if (event.key === 'Enter' && event.target.matches('input')) {
       event.preventDefault();
-      applyPanel?.();
+      applyPanel?.(event);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       closePanel(true);
@@ -230,6 +352,9 @@ export function createToolbar(editor, { items = DEFAULT_TOOLBAR, labels, id, on,
   return {
     element,
     panel,
+    items,
+    labels,
+    open: openPanel,
     update,
     show(visible) {
       if (!visible) closePanel();
